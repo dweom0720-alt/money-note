@@ -60,7 +60,7 @@ public class MoneyListener extends NotificationListenerService {
             String src = "com.kakao.talk".equals(sbn.getPackageName()) ? "kakao" : "sms";
             long ts = sbn.getPostTime();
             for (String t : texts) {
-                if (isFinancial(t)) Store.add(this, src, title, t, ts);
+                if (isFinancial(t) && Store.add(this, src, title, t, ts)) Store.markCaptured(this);
             }
         } catch (Exception ignored) {
         }

@@ -130,6 +130,19 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        // 배터리 '제한 없음' 없이도 수집이 끊기지 않게: 앱을 열 때마다 알림 수집 재연결
+        try {
+            if (NotificationManagerCompat.getEnabledListenerPackages(this).contains(getPackageName()))
+                android.service.notification.NotificationListenerService.requestRebind(
+                        new android.content.ComponentName(this, MoneyListener.class));
+        } catch (Exception ignored) {}
+        // 문자(농협 등)는 앱을 열 때 최근 40일 문자함에서 빠진 것을 자동 보충 (권한 있을 때만)
+        if (checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED) {
+            new Thread(() -> {
+                int n = importSms(40);
+                if (n > 0) runOnUiThread(() -> web.evaluateJavascript("window.onAppResume && onAppResume()", null));
+            }).start();
+        }
         if (web != null) web.evaluateJavascript("window.onAppResume && onAppResume()", null);
     }
 
@@ -216,6 +229,8 @@ public class MainActivity extends Activity {
                 Store.remove(MainActivity.this, s);
             } catch (Exception ignored) {}
         }
+
+        @JavascriptInterface public long lastCaptured() { return Store.lastCaptured(MainActivity.this); }
 
         @JavascriptInterface public void clearAll() { Store.clear(MainActivity.this); }
 

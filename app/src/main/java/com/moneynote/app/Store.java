@@ -87,6 +87,15 @@ public final class Store {
         ids = null;
     }
 
+    /** 알림으로 마지막에 수집한 시각 (수집이 살아있는지 점검용) */
+    public static void markCaptured(Context c) {
+        c.getSharedPreferences("mn", Context.MODE_PRIVATE).edit().putLong("last", System.currentTimeMillis()).apply();
+    }
+
+    public static long lastCaptured(Context c) {
+        return c.getSharedPreferences("mn", Context.MODE_PRIVATE).getLong("last", 0);
+    }
+
     public static synchronized String prefs(Context c) {
         File f = new File(c.getFilesDir(), PREFS);
         try {
