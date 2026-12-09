@@ -96,6 +96,24 @@ public final class Store {
         return c.getSharedPreferences("mn", Context.MODE_PRIVATE).getLong("last", 0);
     }
 
+    /** 최근 금융 알림 수집 결과 30건 (수집 진단용, 앞 40자만) */
+    public static synchronized void diag(Context c, long ts, String pkg, String who, String result, String text) {
+        try {
+            android.content.SharedPreferences sp = c.getSharedPreferences("mn", Context.MODE_PRIVATE);
+            JSONArray a = new JSONArray(sp.getString("diag", "[]"));
+            String t = text == null ? "" : text.replaceAll("\\s+", " ");
+            a.put(new JSONObject().put("ts", ts).put("app", pkg.contains("kakao") ? "카톡" : "문자")
+                    .put("who", who).put("r", result).put("t", t.length() > 40 ? t.substring(0, 40) + "…" : t));
+            JSONArray b = new JSONArray();
+            for (int i = Math.max(0, a.length() - 30); i < a.length(); i++) b.put(a.get(i));
+            sp.edit().putString("diag", b.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    public static String diagLog(Context c) {
+        return c.getSharedPreferences("mn", Context.MODE_PRIVATE).getString("diag", "[]");
+    }
+
     public static synchronized String prefs(Context c) {
         File f = new File(c.getFilesDir(), PREFS);
         try {

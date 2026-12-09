@@ -103,7 +103,7 @@ if (!window.App) {
     getRaw: () => JSON.stringify(mem.raw), addRaw: (t, ts) => { mem.raw.push({ id: String(Math.random()), src: 'paste', text: t, ts }); return true; },
     removeRaw: j => { const s = JSON.parse(j); mem.raw = mem.raw.filter(r => !s.includes(r.id)); }, clearAll: () => { mem.raw = []; },
     getPrefs: () => mem.prefs, setPrefs: s => { mem.prefs = s; }, listenerOn: () => false, openListenerSettings() {}, openAppSettings() {},
-    importSms: () => 0, lastCaptured: () => 0, takePending: () => '', pickFile() {},
+    importSms: () => 0, lastCaptured: () => 0, diagLog: () => '[]', takePending: () => '', pickFile() {},
     addMany: j => { let ok = 0; JSON.parse(j).forEach(x => { mem.raw.push({ id: String(Math.random()), src: x.src, text: x.text, ts: x.ts }); ok++; }); return JSON.stringify({ ok, dup: 0 }); }, copy: t => console.log('COPY\n' + t), shareKakao: t => console.log('KAKAO\n' + t), share() {}, saveCsv: () => true, toast: m => console.log(m)
   };
 }
@@ -563,6 +563,7 @@ function vSet() {
   let h = `<div class="set"><h4>자동수집</h4>
     <div class="r"><div>카톡·문자 알림 자동수집<div class="lbl">${on ? '켜짐 — 새 금융 알림이 자동 저장돼요' : '꺼짐 — 허용이 필요해요'}</div></div><button class="btn ${on ? '' : 'main'}" style="flex:none;padding:9px 14px" onclick="App.openListenerSettings()">${on ? '설정' : '허용'}</button></div>
     <div class="r"><div>마지막 자동수집<div class="lbl">${(() => { const l = App.lastCaptured ? App.lastCaptured() : 0; if (!l) return '아직 없음'; const d = new Date(l); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ' (' + Math.max(0, Math.round((Date.now() - l) / 86400000)) + '일 전)'; })()}</div></div></div>
+    <div class="r"><div>수집 진단<div class="lbl">최근 받은 카드·은행·증권 알림과 저장 결과</div></div><button class="btn" style="flex:none;padding:9px 14px" onclick="showDiag()">보기</button></div>
     <div class="r"><div>배터리 설정<div class="lbl">'최적화'(기본) 그대로 두면 됨. 기기 관리 → 배터리 → 백그라운드 사용 제한의 '잠자는 앱·깊은 잠' 목록에만 넣지 마세요. 앱을 열 때마다 수집을 다시 연결하고 빠진 문자를 보충함</div></div><button class="btn" style="flex:none;padding:9px 14px" onclick="App.openAppSettings()">앱 정보</button></div></div>`;
   h += `<div class="set"><h4>지난 내역 가져오기</h4>
     <div class="r"><div>문자함에서 가져오기<div class="lbl">농협 등 문자로 받은 최근 1년 금융 문자</div></div><button class="btn main" style="flex:none;padding:9px 14px" onclick="smsImport()">가져오기</button></div>
@@ -650,6 +651,15 @@ function saveNew(k) {
 }
 function delCard(c) { delete P.cards[c]; savePrefs(); render(); }
 function delAcct(a) { delete P.accts[a]; savePrefs(); render(); }
+function showDiag() {
+  let L = []; try { L = JSON.parse(App.diagLog ? App.diagLog() : '[]'); } catch (e) {}
+  const on = App.listenerOn();
+  let h = `<h3>수집 진단</h3><div class="kv"><span>알림 접근</span><span style="color:${on ? 'var(--main)' : 'var(--red)'}">${on ? '허용됨' : '꺼짐 — 허용 필요'}</span></div>`;
+  h += `<div class="lbl" style="margin:10px 0">최근 금융 알림 ${L.length}건 (최신이 위)</div>`;
+  h += L.slice().reverse().map(d => { const t = new Date(d.ts); return `<div class="raw"><b>${t.getMonth() + 1}/${t.getDate()} ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')} · ${esc(d.app)} · ${esc(d.who)} → ${esc(d.r)}</b><br>${esc(d.t)}</div>`; }).join('') || `<div class="empty">아직 받은 금융 알림이 없어요.<br>알림 접근이 허용돼 있는데도 카드를 쓴 뒤 여기 아무것도 안 생기면, 카톡 설정 → 알림 → '메시지 미리보기'(알림에 내용 표시)가 켜져 있는지 확인해 주세요.</div>`;
+  h += `<div class="acts"><button onclick="App.copy(JSON.parse(App.diagLog()).map(d=>d.who+' → '+d.r+' : '+d.t).join('\\n'))">복사</button><button onclick="closeSheet()">닫기</button></div>`;
+  openSheet(h);
+}
 function showBad() {
   let h = `<h3>인식 못 한 알림 ${bad.length}건</h3><div class="lbl">이 문자를 Claude에게 보내주면 인식 규칙을 추가할 수 있어요.</div>`;
   h += bad.slice(-50).reverse().map(r => `<div class="raw">${esc(r.text)}</div>`).join('') || '<div class="empty">없어요</div>';

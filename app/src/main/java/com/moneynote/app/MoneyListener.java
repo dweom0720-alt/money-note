@@ -43,30 +43,58 @@ public class MoneyListener extends NotificationListenerService {
         return true;
     }
 
+    // 카톡 알림톡 채널 이름(알림 제목)으로 금융 알림인지 판단
+    static final Pattern CHANNEL = Pattern.compile("삼성카드|현대카드|토스|NH투자|나무|삼성증권|농협|카드|은행|뱅크|증권");
+
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
         try {
             if (!APPS.contains(sbn.getPackageName())) return;
             Notification n = sbn.getNotification();
-            if (n == null || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
+            if (n == null) return;
             Bundle ex = n.extras;
             if (ex == null) return;
             String title = str(ex.getCharSequence(Notification.EXTRA_TITLE));
+            String conv = str(ex.getCharSequence("android.conversationTitle"));
             List<String> texts = new ArrayList<>();
-            Parcelable[] msgs = ex.getParcelableArray(Notification.EXTRA_MESSAGES);
-            if (msgs != null) {
+            // 대화형 알림(카톡): 메시지마다 전체 내용
+            for (String key : new String[]{Notification.EXTRA_MESSAGES, "android.messages.historic"}) {
+                Parcelable[] msgs = ex.getParcelableArray(key);
+                if (msgs == null) continue;
                 for (Parcelable p : msgs) {
-                    if (p instanceof Bundle) texts.add(str(((Bundle) p).getCharSequence("text")));
+                    if (!(p instanceof Bundle)) continue;
+                    Bundle b = (Bundle) p;
+                    texts.add(str(b.getCharSequence("text")));
+                    if (conv.isEmpty()) conv = str(b.getCharSequence("sender"));
                 }
             }
+            // 여러 줄 묶음 알림
+            CharSequence[] lines = ex.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
+            if (lines != null) for (CharSequence l : lines) texts.add(str(l));
             String big = str(ex.getCharSequence(Notification.EXTRA_BIG_TEXT));
             String txt = str(ex.getCharSequence(Notification.EXTRA_TEXT));
             texts.add(big.length() >= txt.length() ? big : txt);
+
             String src = "com.kakao.talk".equals(sbn.getPackageName()) ? "kakao" : "sms";
             long ts = sbn.getPostTime();
+            String who = title + (conv.isEmpty() || conv.equals(title) ? "" : " / " + conv);
+            boolean channel = CHANNEL.matcher(who).find();
+            String result = null, sample = "";
             for (String t : texts) {
-                if (isFinancial(t) && Store.add(this, src, title, t, ts)) Store.markCaptured(this);
+                if (t == null || t.trim().isEmpty()) continue;
+                boolean fin = isFinancial(t) || (channel && AMT.matcher(t).find() && !CORP.matcher(t).find()
+                        && !(TRADE.matcher(t).find() && !t.contains("배당금") && !t.contains("분배금")));
+                if (fin) {
+                    if (Store.add(this, src, who, t, ts)) { Store.markCaptured(this); result = "저장"; }
+                    else if (result == null) result = "이미 있음";
+                    sample = t;
+                } else if (channel && result == null) {
+                    result = AMT.matcher(t).find() ? "제외(법인·체결 등)" : "내용 잘림/금액 없음";
+                    sample = t;
+                }
             }
+            // 진단 기록: 금융 채널·금융 알림만 (일반 대화는 남기지 않음)
+            if (result != null) Store.diag(this, ts, sbn.getPackageName(), who, result, sample);
         } catch (Exception ignored) {
         }
     }

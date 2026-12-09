@@ -230,6 +230,8 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {}
         }
 
+        @JavascriptInterface public String diagLog() { return Store.diagLog(MainActivity.this); }
+
         @JavascriptInterface public long lastCaptured() { return Store.lastCaptured(MainActivity.this); }
 
         @JavascriptInterface public void clearAll() { Store.clear(MainActivity.this); }
