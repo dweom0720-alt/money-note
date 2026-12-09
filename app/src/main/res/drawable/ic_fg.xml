@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- 노트 -->
+    <path android:fillColor="#FFFFFF" android:pathData="M36,30h36a4,4 0,0 1,4 4v40a4,4 0,0 1,-4 4h-36a4,4 0,0 1,-4 -4v-40a4,4 0,0 1,4 -4z" />
+    <!-- 원(₩) 표시 -->
+    <path android:fillColor="#1F6F5C" android:pathData="M40,42h4l3,12 3,-12h4l3,12 3,-12h4l-5,18h-4l-3,-11 -3,11h-4z" />
+    <path android:fillColor="#1F6F5C" android:pathData="M39,49h30v2.5h-30z" />
+    <path android:fillColor="#9FD8C5" android:pathData="M40,66h28v3h-28z" />
+</vector>

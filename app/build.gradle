@@ -1,0 +1,51 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.moneynote.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.moneynote.app'
+        minSdk 29
+        targetSdk 34
+        def run = System.getenv('GITHUB_RUN_NUMBER') ?: '1'
+        versionCode Integer.parseInt(run)
+        versionName "1.0.${run}"
+    }
+
+    // 매번 같은 열쇠로 서명해야 새 버전이 기존 앱 위에 덮여 설치된다
+    signingConfigs {
+        debug {
+            storeFile file('moneynote.keystore')
+            storePassword 'moneynote2026'
+            keyAlias 'moneynote'
+            keyPassword 'moneynote2026'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+configurations.all {
+    resolutionStrategy.eachDependency { details ->
+        if (details.requested.group == 'org.jetbrains.kotlin'
+                && (details.requested.name == 'kotlin-stdlib-jdk7'
+                 || details.requested.name == 'kotlin-stdlib-jdk8')) {
+            details.useTarget 'org.jetbrains.kotlin:kotlin-stdlib:1.8.22'
+        }
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.13.1'
+}

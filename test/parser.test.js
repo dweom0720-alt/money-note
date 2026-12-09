@@ -1,0 +1,43 @@
+// node test/parser.test.js — 실제 문자 형식(숫자·이름은 가짜)으로 인식 규칙 확인
+const P = require('../app/src/main/assets/parser.js');
+const assert = require('assert');
+const TS = new Date('2026-12-09T15:30:00+09:00').getTime();
+const S = {
+ samsung: `삼성1234승인 홍*동\n222,000원 일시불\n12/09 15:24 아이큐안경\n누적4,019,457원`,
+ samsungCorp: `삼성법인5678\n161,000원 일시불\n12/09 13:17 한정식궁원\n잔여한도25,743,200원`,
+ tossAuto: `[요금납부 출금 안내]\n홍*동님, 내 토스뱅크 통장에서 50,000원이 자동이체 됐어요.\n12/07 19:30\n삼성화12049`,
+ tossAtm: `[출금 안내]\n홍*동님, 200,000원이 출금됐어요.\n토스뱅크 통장\n11/25 11:45\nATM현금`,
+ nhDiv: `[NH투자증권] 분배금 입금 안내\n1111111***1 홍*동 님 계좌로 분배금 입금 안내 드립니다. \n\n1. 종목명 : 미래에셋TIGER배당커버드콜액티브증권상장지수투자신탁(주식)  \n2. 기준일 : 2026.10.30\n3. 세전금액 : 1,509,300원\n  세후금액 :1,435,000원\n  세금합계 : 74,300원\n4. 입금일: 2026.11.03 \n\n자세한 내용은 관리 영업점(8:00~17:00) 및 고객지원센터(8:00 ~ 18:00)로 문의주시기 바랍니다. \n\n▶ 나의 거래내역 확인하기 \n나무: https://link.mynamuh.com/x`,
+ hyundaiMob: `홍*동 회원님, 현대카드 승인 안내입니다.\n\n현대 모빌리티 승인 \n12/03 07:39 \n19,200원 일시불 \n코오롱글로벌FS춘향점순천방향             \n누적 472,474원`,
+ hyundaiG: `현대 지마켓스마일승인 홍*동\n2,900원 일시불\n11/19 10:13 꼭멤버\n누적1,922,224원`,
+ nhOut: `농협12/07 20:08 111-11-****11 자동출금50,000원(삼성화12054) 잔액10,525,175원`,
+ nhIn: `농협 입금100,000원\n12/04 11:06 111-11-****11 삼성증권 잔액10,605,175원`,
+};
+const r = k => P.parse({ text: S[k], ts: TS });
+let x;
+x = r('samsung'); assert.deepStrictEqual([x.kind,x.card,x.amount,x.merchant,x.date,x.inst],['card','삼성 1234',222000,'아이큐안경','2026-12-09 15:24','일시불']);
+x = r('samsungCorp'); assert.deepStrictEqual([x.card,x.amount,x.merchant],['삼성법인 5678',161000,'한정식궁원']);
+x = r('hyundaiMob'); assert.deepStrictEqual([x.card,x.amount,x.merchant,x.date],['현대 모빌리티',19200,'코오롱글로벌FS춘향점순천방향','2026-12-03 07:39']);
+x = r('hyundaiG'); assert.deepStrictEqual([x.card,x.amount,x.merchant],['현대 지마켓스마일',2900,'꼭멤버']);
+x = r('tossAuto'); assert.deepStrictEqual([x.kind,x.bank,x.dir,x.amount,x.memo,x.type],['bank','토스뱅크','out',50000,'삼성화12049','요금납부 출금']);
+x = r('tossAtm'); assert.deepStrictEqual([x.dir,x.amount,x.memo,x.date],['out',200000,'ATM현금','2026-11-25 11:45']);
+x = r('nhOut'); assert.deepStrictEqual([x.bank,x.account,x.dir,x.amount,x.memo,x.type],['농협','농협 **11','out',50000,'삼성화12054','자동출금']);
+x = r('nhIn'); assert.deepStrictEqual([x.dir,x.amount,x.memo,x.date],['in',100000,'삼성증권','2026-12-04 11:06']);
+x = r('nhDiv'); assert.deepStrictEqual([x.kind,x.broker,x.type,x.name,x.gross,x.net,x.tax,x.date,x.baseDate,x.guessed],
+ ['div','NH투자증권','분배금','TIGER배당커버드콜액티브',1509300,1435000,74300,'2026-11-03','2026-10-30',false]);
+// 취소
+x = P.parse({ text: '삼성1234취소 홍*동\n222,000원 일시불\n12/09 16:00 아이큐안경\n누적3,797,457원', ts: TS });
+assert.strictEqual(x.amount, -222000); assert.strictEqual(x.cancel, true);
+// 1월에 받은 12월 문자 → 작년
+x = P.parse({ text: S.samsung, ts: new Date('2027-01-02T09:00:00+09:00').getTime() }); assert.strictEqual(x.date.slice(0,4), '2026');
+// 토스 입금(추정 형식)
+x = P.parse({ text: '[입금 안내]\n홍*동님, 300,000원이 입금됐어요.\n토스뱅크 통장\n12/05 09:10\n김철수', ts: TS });
+assert.deepStrictEqual([x.dir,x.amount,x.memo],['in',300000,'김철수']);
+// 일반 대화는 무시
+assert.strictEqual(P.parse({ text: '오늘 점심 삼성역에서 만나요', ts: TS }), null);
+// 붙여넣기 나누기
+const blob = Object.values(S).join('\n\n');
+const parts = P.split(blob);
+assert.strictEqual(parts.length, 9, 'split=' + parts.length + '\n' + parts.join('\n-----\n'));
+assert.ok(parts.every(p => P.parse({ text: p, ts: TS })));
+console.log('모든 인식 테스트 통과');

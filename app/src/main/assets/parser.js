@@ -1,0 +1,191 @@
+// 머니노트 — 금융 알림 문자 인식 규칙
+// 입력: { text, sender, ts(알림 받은 시각 ms) }
+// 출력: 카드 / 입출금 / 배당·분배금 항목 1개 또는 null
+(function (root) {
+  'use strict';
+
+  var AMT = /([\d,]+)\s*원/;
+  var DT = /(\d{1,2})\/(\d{1,2})\s+(\d{1,2}):(\d{2})/;
+
+  function num(s) { return parseInt(String(s).replace(/[^\d]/g, ''), 10) || 0; }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+
+  // 문자에 연도가 없으므로 알림 받은 시각으로 연도를 정함 (1월에 받은 12월 문자는 작년)
+  function mkDate(m, d, hh, mm, ts) {
+    var ref = new Date(ts || Date.now());
+    var y = ref.getFullYear();
+    if (m > ref.getMonth() + 1 + 1) y -= 1;
+    return y + '-' + pad(m) + '-' + pad(d) + (hh != null ? ' ' + pad(hh) + ':' + pad(mm) : '');
+  }
+  function ymd(s) {
+    var m = String(s).match(/(\d{4})\s*[.\-\/년]\s*(\d{1,2})\s*[.\-\/월]\s*(\d{1,2})/);
+    return m ? m[1] + '-' + pad(+m[2]) + '-' + pad(+m[3]) : null;
+  }
+  function lines(t) {
+    return String(t).replace(/\r/g, '').split('\n').map(function (s) { return s.trim(); })
+      .filter(function (s) { return s; });
+  }
+  function isMeta(l) { return /^(누적|잔여|잔액|한도|이용가능|사용가능)/.test(l.replace(/\s/g, '')); }
+
+  // ───────── 카드 ─────────
+  function parseCard(text, ts) {
+    var L = lines(text), head = -1, issuer, card, cancel = false, m;
+    for (var i = 0; i < L.length; i++) {
+      var s = L[i];
+      if (/회원님|안내입니다/.test(s)) continue;
+      // 삼성0033승인 / 삼성법인4903 / 삼성0033취소 / 삼성0033해외승인
+      m = s.match(/^삼성\s*(법인|체크|가족)?\s*(\d{4})\s*(해외)?\s*(승인|취소|결제)?/);
+      if (m) { issuer = '삼성카드'; card = '삼성' + (m[1] || '') + ' ' + m[2]; cancel = /취소/.test(s); head = i; break; }
+      // 현대 모빌리티 승인 / 현대 지마켓스마일승인 / 현대카드M 승인
+      m = s.match(/^현대(?:카드)?\s*(.*?)\s*(해외)?\s*(승인|취소)/);
+      if (m) { issuer = '현대카드'; card = '현대 ' + (m[1] || '카드').trim(); cancel = m[3] === '취소'; head = i; break; }
+    }
+    if (head < 0) return null;
+    var amount = null, inst = '', date = null, merchant = '';
+    for (var j = head + 1; j < L.length; j++) {
+      var l = L[j];
+      if (isMeta(l)) continue;
+      var d = l.match(DT);
+      if (d) {
+        date = mkDate(+d[1], +d[2], +d[3], +d[4], ts);
+        var rest = l.slice(d.index + d[0].length).trim();
+        if (rest && !AMT.test(rest)) merchant = merchant || rest;
+        if (amount == null && AMT.test(l.slice(0, d.index))) amount = num(l.slice(0, d.index).match(AMT)[1]);
+        continue;
+      }
+      var a = l.match(AMT);
+      if (a && amount == null) {
+        amount = num(a[1]);
+        var im = l.match(/(일시불|\d+\s*개월|할부)/); inst = im ? im[1].replace(/\s/g, '') : '';
+        continue;
+      }
+      if (!merchant && !/원$/.test(l)) merchant = l;
+    }
+    if (amount == null || !date) return null;
+    if (/취소/.test(text) && !cancel && /취소/.test(L[head] || '')) cancel = true;
+    return { kind: 'card', issuer: issuer, card: card, amount: cancel ? -amount : amount,
+      cancel: cancel, inst: inst, merchant: merchant || '(가맹점 없음)', date: date };
+  }
+
+  // ───────── 입출금 ─────────
+  function parseToss(text, ts) {
+    if (!/토스뱅크/.test(text)) return null;
+    var L = lines(text);
+    var head = L[0] || '';
+    var dir = null;
+    if (/입금/.test(head) || /입금(됐|되었)/.test(text)) dir = 'in';
+    else if (/출금|이체|납부|송금/.test(head) || /(출금|이체|송금)(됐|되었)/.test(text)) dir = 'out';
+    if (!dir) return null;
+    var a = text.match(AMT); if (!a) return null;
+    var d = text.match(DT); if (!d) return null;
+    var after = L.slice(L.findIndex(function (l) { return DT.test(l); }) + 1)
+      .filter(function (l) { return !isMeta(l); });
+    var memo = after.join(' ');
+    var kindName = (head.match(/\[(.+?)\]/) || [])[1] || '';
+    kindName = kindName.replace(/\s*안내$/, '');
+    if (!memo) {
+      var bm = L.find(function (l) { return !/^\[/.test(l) && !/님,/.test(l) && !/통장$/.test(l) && !DT.test(l); });
+      memo = bm || kindName;
+    }
+    return { kind: 'bank', bank: '토스뱅크', account: '토스뱅크', dir: dir, amount: num(a[1]),
+      memo: memo, type: kindName || (dir === 'in' ? '입금' : '출금'),
+      date: mkDate(+d[1], +d[2], +d[3], +d[4], ts) };
+  }
+
+  function parseNH(text, ts) {
+    var t = String(text).replace(/\s+/g, ' ').trim();
+    if (!/^\[?(Web발신\]\s*)?농협/.test(t)) return null;
+    var m = t.match(/((?:[가-힣A-Za-z]*)(입금|출금|이체|지급|인출|송금))\s*([\d,]+)\s*원/);
+    if (!m) return null;
+    var dir = m[2] === '입금' ? 'in' : 'out';
+    var d = t.match(DT); if (!d) return null;
+    var acc = (t.match(/\d{3}-\d{2,4}-[\d*]+/) || [''])[0];
+    var accTail = acc ? acc.replace(/[^\d]/g, '').slice(-2) : '';
+    var memo = '';
+    var p = t.slice(m.index + m[0].length).match(/^\s*\(([^)]+)\)/);
+    if (p) memo = p[1];
+    else if (acc) {
+      var after = t.slice(t.indexOf(acc) + acc.length).replace(/잔액.*$/, '').trim();
+      memo = after;
+    }
+    return { kind: 'bank', bank: '농협', account: '농협' + (accTail ? ' **' + accTail : ''), dir: dir,
+      amount: num(m[3]), memo: memo, type: m[1],
+      date: mkDate(+d[1], +d[2], +d[3], +d[4], ts) };
+  }
+
+  // ───────── 배당·분배금 ─────────
+  var BRANDS = ['TIGER', 'KODEX', 'ACE', 'SOL', 'RISE', 'KBSTAR', 'PLUS', 'HANARO', 'KOSEF', 'ARIRANG',
+    'TIMEFOLIO', 'TIME', 'KIWOOM', 'WON', 'BNK', 'UNICORN', '1Q', 'HK', 'ITF', 'FOCUS', 'TRUSTON', 'DAISHIN343', '마이다스', '에셋플러스'];
+  function shortName(n) {
+    n = String(n || '').trim();
+    n = n.replace(/\(주식[^)]*\)|\(채권[^)]*\)|\(파생[^)]*\)|\(혼합[^)]*\)/g, '');
+    n = n.replace(/(증권)?상장지수투자신탁.*$/, '').replace(/상장지수.*$/, '').trim();
+    for (var i = 0; i < BRANDS.length; i++) {
+      var k = n.indexOf(BRANDS[i]);
+      if (k > 0) { n = n.slice(k); break; }
+    }
+    return n || '(종목 미확인)';
+  }
+  function field(t, labels) {
+    for (var i = 0; i < labels.length; i++) {
+      var re = new RegExp(labels[i] + '\\s*[:：]?\\s*([\\d,]+)\\s*원');
+      var m = t.match(re); if (m) return num(m[1]);
+    }
+    return null;
+  }
+  function parseDividend(text, ts) {
+    var t = String(text);
+    if (!/(배당|분배)/.test(t) || !AMT.test(t)) return null;
+    if (/(배당|분배)[^\n]*(예정|예상|확정\s*공시)/.test(t) && !/입금/.test(t)) return null;
+    var broker = /NH투자|나무/.test(t) ? 'NH투자증권' : /삼성증권|mPOP|엠팝/.test(t) ? '삼성증권' :
+      ((t.match(/\[([^\]]*증권)\]/) || [])[1] || '증권사');
+    var type = /분배/.test(t) ? '분배금' : '배당금';
+    var nm = t.match(/종목\s*명?\s*[:：]\s*([^\n]+)/) || t.match(/종목\s*[:：]?\s*([^\n]+)/);
+    var gross = field(t, ['세전금액', '세전', '배당금액', '분배금액', '지급금액']);
+    var net = field(t, ['세후금액', '세후', '실지급액', '입금액', '입금금액']);
+    var tax = field(t, ['세금합계', '세금', '원천징수']);
+    if (net == null && gross != null && tax != null) net = gross - tax;
+    if (net == null) { var a = t.match(AMT); net = num(a[1]); }
+    if (gross == null) gross = net + (tax || 0);
+    var pay = (t.match(/(입금|지급)\s*일\s*[:：]?\s*([^\n]+)/) || [])[2];
+    var date = pay ? ymd(pay) : null;
+    if (!date) {
+      var d = t.match(DT) || t.match(/(\d{1,2})\/(\d{1,2})/);
+      date = d ? mkDate(+d[1], +d[2], null, null, ts) : mkDate(new Date(ts).getMonth() + 1, new Date(ts).getDate(), null, null, ts);
+    }
+    var base = (t.match(/기준\s*일\s*[:：]?\s*([^\n]+)/) || [])[1];
+    return { kind: 'div', broker: broker, type: type, name: nm ? shortName(nm[1]) : '(종목 미확인)',
+      fullName: nm ? nm[1].trim() : '', gross: gross, net: net, tax: tax == null ? gross - net : tax,
+      baseDate: base ? ymd(base) : null, date: date.slice(0, 10), guessed: !(nm && /세후/.test(t)) };
+  }
+
+  function parse(rec) {
+    var text = String(rec.text || ''), ts = rec.ts || Date.now();
+    var r = parseCard(text, ts) || parseNH(text, ts) || parseToss(text, ts) || parseDividend(text, ts);
+    if (r) { r.rid = rec.id; r.src = rec.src; }
+    return r;
+  }
+
+  // 한 번에 붙여넣은 여러 문자를 낱개로 나눔
+  function split(blob) {
+    var t = String(blob).replace(/\r/g, '');
+    var parts = t.split(/\n\s*\n(?=\s*(?:\[|삼성\s*(?:법인|체크|가족)?\s*\d{4}|현대|농협|[^\n]*회원님|[^\n]*안내))/);
+    var out = [];
+    parts.forEach(function (p) {
+      // 농협 문자는 한 줄짜리가 연달아 올 수 있음
+      var sub = p.split(/\n(?=농협)/);
+      sub.forEach(function (s) { if (s.trim()) out.push(s.trim()); });
+    });
+    // 빈 줄 기준으로 나눴는데 머리 없이 떨어진 조각은 앞 조각에 붙임
+    var merged = [];
+    out.forEach(function (s) {
+      var probe = parse({ text: s, ts: Date.now() });
+      if (!probe && merged.length && !/^\[|^삼성|^현대|^농협/.test(s)) merged[merged.length - 1] += '\n\n' + s;
+      else merged.push(s);
+    });
+    return merged;
+  }
+
+  var api = { parse: parse, split: split, shortName: shortName };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Parser = api;
+})(this);
