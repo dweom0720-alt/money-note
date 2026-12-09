@@ -405,11 +405,14 @@ function openStock(k) {
   let h = `<h3>${esc(v.name)}</h3><div class="lbl">${divY}년 ${v.own ? esc(v.own) + ' · ' : ''}${rs.length}회 · 세후 ${won(v.net)}</div><div style="margin-top:10px">`;
   for (let m = 1; m <= 12; m++) {
     const r = rs.filter(e => +e.date.slice(5, 7) === m);
-    h += `<div class="kv"><span>${m}월</span><span style="text-align:right">${r.length ? r.map(e => `${+e.date.slice(8)}일 ${won(e.net)}${e.dateGuessed ? ' (입금일 추정)' : ''}`).join('<br>') : '-'}</span></div>`;
+    h += `<div class="kv"><span>${m}월</span><span style="text-align:right">${r.length ? r.map(e => `<span onclick="openItem('${esc(e.key)}')" style="color:var(--blue)">${+e.date.slice(8)}일 ${won(e.net)}</span> <span class="lbl">세전 ${won(e.gross)}</span>${e.dateGuessed ? ' (입금일 추정)' : ''}`).join('<br>') : '-'}</span></div>`;
   }
   h += `</div>`;
   const dup = Array.from({ length: 12 }, (_, i) => rs.filter(e => +e.date.slice(5, 7) === i + 1).length).some(n => n > 1);
   if (dup) h += `<div class="warn">한 달에 2번 이상 들어온 달이 있어요. 중복이면 배당 목록에서 해당 내역을 눌러 삭제해 주세요.</div>`;
+  window._stk = `[${divY}년 ${v.name}${v.own ? ' · ' + v.own : ''}]\n${rs.length}회 · 세후 ${won(v.net)} (세전 ${won(rs.reduce((a, e) => a + e.gross, 0))})\n\n` + rs.map(e => `${e.date.slice(5).replace('-', '/')} ${won(e.net)} (세전 ${won(e.gross)})${v.own ? '' : ' → ' + ownName(e)}`).join('\n');
+  h += `<div class="lbl" style="margin-top:8px">금액을 누르면 그 지급의 원문·상세를 볼 수 있어요</div>`;
+  h += `<div class="acts"><button onclick="App.copy(_stk)">복사</button><button class="kakao" onclick="App.shareKakao(_stk)">톡으로 보내기</button></div>`;
   h += `<div class="acts"><button onclick="closeSheet()">닫기</button></div>`;
   openSheet(h);
 }
