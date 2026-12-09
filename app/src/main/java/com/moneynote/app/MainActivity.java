@@ -66,13 +66,25 @@ public class MainActivity extends Activity {
 
     /** 카톡 '대화 내보내기' 파일이나 메시지 공유를 받음 */
     private void takeIntent(Intent i) {
-        if (i == null || !Intent.ACTION_SEND.equals(i.getAction())) return;
-        Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM);
-        if (u != null) pending = readText(u);
-        else {
-            CharSequence t = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
-            pending = t == null ? "" : t.toString();
+        if (i == null || i.getAction() == null) return;
+        String a = i.getAction();
+        StringBuilder sb = new StringBuilder();
+        if (Intent.ACTION_SEND.equals(a)) {
+            Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (u != null) sb.append(readText(u));
+            else {
+                CharSequence t = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
+                if (t != null) sb.append(t);
+            }
+        } else if (Intent.ACTION_SEND_MULTIPLE.equals(a)) {
+            java.util.ArrayList<Uri> us = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+            if (us != null) for (Uri u : us) sb.append(readText(u)).append('\n');
+        } else if (Intent.ACTION_VIEW.equals(a) && i.getData() != null) {
+            sb.append(readText(i.getData()));
+        } else {
+            return;
         }
+        pending = sb.toString();
         i.setAction(Intent.ACTION_MAIN);
     }
 
