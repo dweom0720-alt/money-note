@@ -31,8 +31,11 @@ public class MoneyListener extends NotificationListenerService {
             "(^|\\n|\\s)(삼성\\s*(법인|체크|가족)?\\s*\\d{4}|현대(카드)?\\s*\\S*\\s*(승인|취소))"
             + "|토스뱅크|^\\s*(\\[Web발신\\]\\s*)?농협|NH투자증권|삼성증권|분배금|배당금");
 
+    // 법인카드는 모으지 않음 (사용자 요청)
+    static final Pattern CORP = Pattern.compile("(^|\\n)\\s*(삼성\\s*법인|현대\\s*\\S*법인)");
+
     static boolean isFinancial(String t) {
-        return t != null && AMT.matcher(t).find() && FIN.matcher(t).find();
+        return t != null && AMT.matcher(t).find() && FIN.matcher(t).find() && !CORP.matcher(t).find();
     }
 
     @Override

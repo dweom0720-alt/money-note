@@ -64,6 +64,17 @@ textarea{height:160px}
 .sw:checked{background:var(--main)}
 .sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;background:#fff;border-radius:50%;transition:.15s}
 .sw:checked::after{left:21px}
+.uses{display:flex;gap:5px;margin-top:7px;flex-wrap:wrap}
+.uses b{font-weight:500;font-size:12.5px;border:1px solid var(--line);border-radius:14px;padding:4px 10px;color:var(--sub);background:#fff}
+.uses b.on{background:var(--main);border-color:var(--main);color:#fff}
+.item.col{flex-direction:column;align-items:stretch}
+.item .top{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.fab{position:fixed;right:18px;bottom:24px;width:56px;height:56px;border-radius:50%;border:0;background:var(--main);color:#fff;font-size:28px;box-shadow:0 4px 12px #0003;z-index:10}
+.form label{display:block;color:var(--sub);font-size:13px;margin:12px 0 4px}
+.form input,.form select{width:100%;border:1px solid var(--line);border-radius:10px;padding:11px;font-size:16px;font-family:inherit;background:#fff}
+.urow{display:flex;justify-content:space-between;padding:9px 4px;border-bottom:1px solid var(--line)}
+.urow.on{background:var(--soft);border-radius:8px}
+.manual{font-size:11px;color:var(--main);border:1px solid var(--main);border-radius:6px;padding:0 4px;margin-left:4px}
 .raw{white-space:pre-wrap;font-size:13px;background:var(--card);border-radius:10px;padding:10px;margin:6px 0;color:var(--sub)}
 </style>
 </head>
@@ -78,6 +89,7 @@ textarea{height:160px}
   </div>
 </header>
 <main id="main"></main>
+<button class="fab" id="fab" onclick="openAdd()">＋</button>
 <div class="sheet" id="sheet"><div class="in" id="sheetIn"></div></div>
 
 <script src="parser.js"></script>
@@ -90,7 +102,8 @@ if (!window.App) {
     getRaw: () => JSON.stringify(mem.raw), addRaw: (t, ts) => { mem.raw.push({ id: String(Math.random()), src: 'paste', text: t, ts }); return true; },
     removeRaw: j => { const s = JSON.parse(j); mem.raw = mem.raw.filter(r => !s.includes(r.id)); }, clearAll: () => { mem.raw = []; },
     getPrefs: () => mem.prefs, setPrefs: s => { mem.prefs = s; }, listenerOn: () => false, openListenerSettings() {}, openAppSettings() {},
-    importSms: () => 0, copy: t => console.log('COPY\n' + t), shareKakao: t => console.log('KAKAO\n' + t), share() {}, saveCsv: () => true, toast: m => console.log(m)
+    importSms: () => 0, takePending: () => '', pickFile() {},
+    addMany: j => { let ok = 0; JSON.parse(j).forEach(x => { mem.raw.push({ id: String(Math.random()), src: x.src, text: x.text, ts: x.ts }); ok++; }); return JSON.stringify({ ok, dup: 0 }); }, copy: t => console.log('COPY\n' + t), shareKakao: t => console.log('KAKAO\n' + t), share() {}, saveCsv: () => true, toast: m => console.log(m)
   };
 }
 
@@ -107,7 +120,28 @@ const RULES = [
 ];
 
 let P = {}, raw = [], E = [], bad = [];
-let tab = 'card', ym = ymNow(), cardF = '전체', bankF = '전체', divY = new Date().getFullYear();
+let tab = 'card', ym = ymNow(), cardF = '전체', bankF = '전체', useF = '', divY = new Date().getFullYear();
+// 용도 체크 (병원·약국·택시·기타)
+const USES = ['병원', '약국', '택시', '기타'];
+const USE_AUTO = [['병원', /병원|의원|치과|한의원|안과|클리닉|메디컬|의료원/], ['약국', /약국|팜$|파마시/], ['택시', /택시|카카오T|카카오모빌리티|티머니|우티|UT\b|타다/i]];
+function useOn(c) { const x = P.cards[c]; if (x && x.use != null) return !!x.use; return /^삼성 \d{4}$/.test(c); }
+function useOf(e) {
+  if (e.kind !== 'card' || !useOn(e.card)) return '';
+  if (P.use[e.key] != null) return P.use[e.key];
+  for (const [u, re] of USE_AUTO) if (re.test(e.merchant)) return u;
+  return '';
+}
+function setUse(k, u, ev) {
+  if (ev) ev.stopPropagation();
+  const e = E.find(x => x.key === k); if (!e) return;
+  P.use[k] = useOf(e) === u ? '' : u; savePrefs();
+  const y = window.scrollY; render(); window.scrollTo(0, y);
+  if ($('#sheet').classList.contains('on') && cur && cur.key === k) openItem(k);
+}
+function useChips(e) {
+  const u = useOf(e);
+  return `<div class="uses">` + USES.map(x => `<b class="${u === x ? 'on' : ''}" onclick="setUse('${esc(e.key)}','${x}',event)">${u === x ? '✓ ' : ''}${x}</b>`).join('') + `</div>`;
+}
 const $ = s => document.querySelector(s);
 const won = n => (n < 0 ? '-' : '') + Math.abs(Math.round(n)).toLocaleString('ko-KR') + '원';
 function ymNow() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
@@ -130,18 +164,21 @@ function keyOf(e) {
 
 function load() {
   try { P = JSON.parse(App.getPrefs() || '{}'); } catch (e) { P = {}; }
-  P.cards = P.cards || {}; P.cat = P.cat || {}; P.hide = P.hide || [];
+  P.cards = P.cards || {}; P.cat = P.cat || {}; P.hide = P.hide || []; P.use = P.use || {}; P.manual = P.manual || [];
   raw = JSON.parse(App.getRaw() || '[]');
   const seen = new Set(), hide = new Set(P.hide);
   E = []; bad = [];
   raw.forEach(r => {
     const e = Parser.parse(r);
     if (!e) { bad.push(r); return; }
+    if (e.kind === 'skip') return;
     e.key = keyOf(e);
     if (seen.has(e.key) || hide.has(e.key)) return;
     seen.add(e.key); E.push(e);
     if (e.kind === 'card' && !P.cards[e.card]) P.cards[e.card] = { nick: '', excl: false };
   });
+  P.manual.forEach(m => { const e = Object.assign({}, m, { manual: true, key: 'm|' + m.id }); E.push(e); if (e.kind === 'card' && !P.cards[e.card]) P.cards[e.card] = { nick: '', excl: false }; });
+  Object.keys(P.cards).forEach(c => { if (/법인/.test(c)) delete P.cards[c]; });
   E.sort((a, b) => (b.date > a.date ? 1 : -1));
 }
 
@@ -149,6 +186,7 @@ function render() {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
   const m = $('#main');
   m.innerHTML = tab === 'card' ? vCard() : tab === 'bank' ? vBank() : tab === 'div' ? vDiv() : vSet();
+  $('#fab').style.display = tab === 'set' ? 'none' : '';
   window.scrollTo(0, 0);
 }
 function monthNav() {
@@ -160,17 +198,19 @@ function listenerWarn() {
 }
 
 // ───────── 카드 ─────────
-function cardRows() {
-  return E.filter(e => e.kind === 'card' && e.date.startsWith(ym) && (cardF === '전체' ? !cardOff(e.card) : e.card === cardF));
+function cardRows(noUse) {
+  return E.filter(e => e.kind === 'card' && e.date.startsWith(ym) && (cardF === '전체' ? !cardOff(e.card) : e.card === cardF)
+    && (noUse || !useF || (useF === '미체크' ? useOf(e) === '' && useOn(e.card) : useOf(e) === useF)));
 }
 function vCard() {
   const all = E.filter(e => e.kind === 'card' && e.date.startsWith(ym));
   const cards = [...new Set(E.filter(e => e.kind === 'card').map(e => e.card))].sort();
+  const base = cardRows(true);
   const rows = cardRows();
-  const total = rows.reduce((s, e) => s + e.amount, 0);
+  const total = base.reduce((s, e) => s + e.amount, 0);
   let h = listenerWarn() + monthNav();
-  h += `<div class="chips">` + ['전체', ...cards].map(c => `<button class="${c === cardF ? 'on' : ''}" onclick="cardF='${esc(c)}';render()">${esc(c === '전체' ? '전체' : cardName(c))}</button>`).join('') + `</div>`;
-  h += `<div class="box"><div class="lbl">${cardF === '전체' ? '이번 달 카드 사용' : esc(cardName(cardF))}${cardF === '전체' && cards.some(cardOff) ? ' (합계 제외 카드 빼고)' : ''}</div><div class="big">${won(total)}</div><div class="lbl">${rows.filter(e => !e.cancel).length}건</div>`;
+  h += `<div class="chips">` + ['전체', ...cards].map(c => `<button class="${c === cardF ? 'on' : ''}" onclick="cardF='${esc(c)}';useF='';render()">${esc(c === '전체' ? '전체' : cardName(c))}</button>`).join('') + `</div>`;
+  h += `<div class="box"><div class="lbl">${cardF === '전체' ? '이번 달 카드 사용' : esc(cardName(cardF))}${cardF === '전체' && cards.some(cardOff) ? ' (합계 제외 카드 빼고)' : ''}</div><div class="big">${won(total)}</div><div class="lbl">${base.filter(e => !e.cancel).length}건</div>`;
   if (cardF === '전체' && cards.length > 1) {
     h += `<div style="margin-top:10px">` + cards.map(c => {
       const s = all.filter(e => e.card === c).reduce((a, e) => a + e.amount, 0);
@@ -178,15 +218,28 @@ function vCard() {
     }).join('') + `</div>`;
   }
   h += `</div>`;
-  if (!rows.length) return h + `<div class="empty">이 달의 카드 사용내역이 없어요</div>`;
+  if (!base.length) return h + `<div class="empty">이 달의 카드 사용내역이 없어요</div>`;
+  // 용도별 집계 (용도 체크를 켠 카드만)
+  const ub = base.filter(e => useOn(e.card));
+  if (ub.length) {
+    h += `<div class="box"><div class="row"><span class="lbl">용도별 집계 · ${[...new Set(ub.map(e => cardName(e.card)))].join(', ')}</span>${useF ? `<span class="lbl" onclick="useF='';render()" style="color:var(--main)">전체 보기 ✕</span>` : ''}</div>`;
+    [...USES, '미체크'].forEach(u => {
+      const r = ub.filter(e => (u === '미체크' ? useOf(e) === '' : useOf(e) === u));
+      if (!r.length && u !== '미체크') { h += `<div class="urow"><span>${u}</span><span class="lbl">0원</span></div>`; return; }
+      if (!r.length) return;
+      h += `<div class="urow ${useF === u ? 'on' : ''}" onclick="useF=useF==='${u}'?'':'${u}';render()"><span>${u} <span class="lbl">${r.length}건</span></span><b>${won(r.reduce((s, e) => s + e.amount, 0))}</b></div>`;
+    });
+    h += `<div class="lbl" style="margin-top:8px">항목을 누르면 그 용도만 보이고, 그대로 복사·톡 보내기 됨</div></div>`;
+  }
+  if (!rows.length) return h + `<div class="empty">'${useF}' 내역이 없어요</div>`;
   const byCat = {};
   rows.forEach(e => { const c = catOf(e); byCat[c] = (byCat[c] || 0) + e.amount; });
   const cats = Object.entries(byCat).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]);
   const max = cats.length ? cats[0][1] : 1;
   h += `<div class="box"><div class="lbl">분류별</div>` + cats.map(([c, v]) =>
     `<div class="cat"><div class="row"><span>${c}</span><span>${won(v)} <span class="lbl">${Math.round(v / total * 100)}%</span></span></div><div class="bar"><i style="width:${v / max * 100}%"></i></div></div>`).join('') + `</div>`;
-  h += `<div class="acts"><button onclick="App.copy(cardText())">복사</button><button class="kakao" onclick="App.shareKakao(cardText())">톡으로 보내기</button></div>`;
-  h += dayList(rows, e => `<div class="item" onclick="openItem('${esc(e.key)}')"><div><div class="t">${esc(e.merchant)}</div><div class="s">${e.date.slice(11)} · ${esc(cardName(e.card))} · ${catOf(e)}${e.inst && e.inst !== '일시불' ? ' · ' + e.inst : ''}</div></div><div class="amt ${e.cancel ? 'minus' : ''}">${e.cancel ? '취소 ' : ''}${won(e.amount)}</div></div>`);
+  h += `<div class="acts"><button onclick="App.copy(cardText())">${useF ? useF + ' ' : ''}복사</button><button class="kakao" onclick="App.shareKakao(cardText())">${useF ? useF + ' ' : ''}톡으로 보내기</button></div>`;
+  h += dayList(rows, e => `<div class="item col" onclick="openItem('${esc(e.key)}')"><div class="top"><div><div class="t">${esc(e.merchant)}${e.manual ? '<span class="manual">직접입력</span>' : ''}</div><div class="s">${e.date.slice(11)} · ${esc(cardName(e.card))} · ${catOf(e)}${e.inst && e.inst !== '일시불' ? ' · ' + e.inst : ''}</div></div><div class="amt ${e.cancel ? 'minus' : ''}">${e.cancel ? '취소 ' : ''}${won(e.amount)}</div></div>${useOn(e.card) ? useChips(e) : ''}</div>`);
   return h;
 }
 function dayList(rows, fn) {
@@ -204,13 +257,13 @@ function dayList(rows, fn) {
 }
 function cardText() {
   const rows = cardRows().slice().reverse();
-  const title = cardF === '전체' ? '카드' : cardName(cardF);
+  const title = (cardF === '전체' ? '카드' : cardName(cardF)) + (useF ? ' ' + useF : '');
   let t = `[${ymLabel(ym)} ${title} 사용내역]\n합계 ${won(rows.reduce((s, e) => s + e.amount, 0))} (${rows.length}건)\n`;
   const cards = [...new Set(rows.map(e => e.card))];
   cards.forEach(c => {
     const r = rows.filter(e => e.card === c);
     t += `\n■ ${cardName(c)} ${won(r.reduce((s, e) => s + e.amount, 0))}\n`;
-    r.forEach(e => { t += `${e.date.slice(5, 16).replace('-', '/')} ${e.merchant} ${e.cancel ? '(취소) ' : ''}${won(e.amount)}\n`; });
+    r.forEach(e => { const u = useOf(e); t += `${e.date.slice(5, 16).replace('-', '/')} ${e.merchant} ${e.cancel ? '(취소) ' : ''}${won(e.amount)}${u && !useF ? ' [' + u + ']' : ''}\n`; });
   });
   return t.trim();
 }
@@ -227,7 +280,7 @@ function vBank() {
   h += `<div class="box"><div class="row"><div><div class="lbl">입금</div><div class="big plus" style="font-size:21px">${won(inn)}</div></div><div style="text-align:right"><div class="lbl">출금</div><div class="big minus" style="font-size:21px">${won(out)}</div></div></div><div class="lbl" style="margin-top:6px">차이 ${won(inn - out)} · ${rows.length}건</div></div>`;
   if (!rows.length) return h + `<div class="empty">이 달의 입출금 내역이 없어요</div>`;
   h += `<div class="acts"><button onclick="App.copy(bankText())">복사</button><button class="kakao" onclick="App.shareKakao(bankText())">톡으로 보내기</button></div>`;
-  h += dayList(rows, e => `<div class="item" onclick="openItem('${esc(e.key)}')"><div><div class="t">${esc(e.memo || e.type)}</div><div class="s">${e.date.slice(11)} · ${esc(e.account)} · ${esc(e.type)}</div></div><div class="amt ${e.dir === 'in' ? 'plus' : 'minus'}">${e.dir === 'in' ? '+' : '-'}${won(e.amount)}</div></div>`);
+  h += dayList(rows, e => `<div class="item" onclick="openItem('${esc(e.key)}')"><div><div class="t">${esc(e.memo || e.type)}${e.manual ? '<span class="manual">직접입력</span>' : ''}</div><div class="s">${e.date.slice(11)} · ${esc(e.account)} · ${esc(e.type)}</div></div><div class="amt ${e.dir === 'in' ? 'plus' : 'minus'}">${e.dir === 'in' ? '+' : '-'}${won(e.amount)}</div></div>`);
   return h;
 }
 function bankText() {
@@ -257,7 +310,7 @@ function vDiv() {
   h += `<div class="box"><div class="lbl">종목별 (세후)</div>` + Object.entries(byN).sort((a, b) => b[1].net - a[1].net).map(([n, v]) =>
     `<div class="row" style="padding:7px 0;border-bottom:1px solid var(--line)"><span>${esc(n)} <span class="lbl">${v.n}회</span></span><b>${won(v.net)}</b></div>`).join('') + `</div>`;
   h += `<div class="acts"><button onclick="App.copy(divText())">복사</button><button class="kakao" onclick="App.shareKakao(divText())">톡으로 보내기</button></div>`;
-  h += rows.map(e => `<div class="item" onclick="openItem('${esc(e.key)}')"><div><div class="t">${esc(e.name)}</div><div class="s">${e.date.slice(5).replace('-', '/')} 입금 · ${esc(e.broker)} · ${e.type}${e.guessed ? ' · 확인 필요' : ''}</div></div><div style="text-align:right"><div class="amt plus">${won(e.net)}</div><div class="s lbl">세전 ${won(e.gross)}</div></div></div>`).join('');
+  h += rows.map(e => `<div class="item" onclick="openItem('${esc(e.key)}')"><div><div class="t">${esc(e.name)}${e.manual ? '<span class="manual">직접입력</span>' : ''}</div><div class="s">${e.date.slice(5).replace('-', '/')} 입금 · ${esc(e.broker)} · ${e.type}${e.guessed ? ' · 확인 필요' : ''}</div></div><div style="text-align:right"><div class="amt plus">${won(e.net)}</div><div class="s lbl">세전 ${won(e.gross)}</div></div></div>`).join('');
   return h;
 }
 function divText() {
@@ -277,6 +330,7 @@ function openItem(k) {
   if (e.kind === 'card') {
     h += `<h3>${esc(e.merchant)}</h3><div class="big ${e.cancel ? 'minus' : ''}">${won(e.amount)}</div>`;
     h += kv('일시', e.date) + kv('카드', cardName(e.card)) + kv('할부', e.inst || '-') + kv('상태', e.cancel ? '승인취소' : '승인');
+    if (useOn(e.card)) h += `<div class="lbl" style="margin-top:14px">용도 체크</div>` + useChips(e).replace('class="uses"', 'class="uses" style="gap:8px"');
     h += `<div class="lbl" style="margin-top:14px">분류 (같은 가맹점은 모두 바뀜)</div><div class="grid">` + CATS.map(c => `<button class="${catOf(e) === c ? 'on' : ''}" onclick="setCat('${c}')">${c}</button>`).join('') + `</div>`;
   } else if (e.kind === 'bank') {
     h += `<h3>${esc(e.memo || e.type)}</h3><div class="big ${e.dir === 'in' ? 'plus' : 'minus'}">${e.dir === 'in' ? '+' : '-'}${won(e.amount)}</div>`;
@@ -285,7 +339,7 @@ function openItem(k) {
     h += `<h3>${esc(e.name)}</h3><div class="big plus">${won(e.net)}</div>`;
     h += kv('종목 전체 이름', e.fullName || '-') + kv('증권사', e.broker) + kv('구분', e.type) + kv('세전', won(e.gross)) + kv('세금', won(e.tax)) + kv('기준일', e.baseDate || '-') + kv('입금일', e.date);
   }
-  const r = raw.find(x => x.id === e.rid);
+  const r = e.manual ? null : raw.find(x => x.id === e.rid);
   if (r) h += `<div class="lbl" style="margin-top:14px">받은 원문</div><div class="raw">${esc(r.text)}</div>`;
   h += `<div class="acts"><button onclick="App.copy(itemText(cur))">복사</button><button class="kakao" onclick="App.shareKakao(itemText(cur))">톡으로 보내기</button></div>`;
   h += `<div class="acts"><button onclick="hideItem()" style="color:var(--red)">이 내역 삭제</button><button onclick="closeSheet()">닫기</button></div>`;
@@ -298,7 +352,61 @@ function itemText(e) {
   return `[${e.type}] ${e.name}\n${e.date.slice(5).replace('-', '/')} 입금 ${won(e.net)} (세전 ${won(e.gross)})\n${e.broker}`;
 }
 function setCat(c) { P.cat[cur.merchant] = c; savePrefs(); openItem(cur.key); render(); }
-function hideItem() { P.hide.push(cur.key); savePrefs(); closeSheet(); load(); render(); App.toast('삭제했어요'); }
+function hideItem() {
+  if (cur.manual) P.manual = P.manual.filter(m => 'm|' + m.id !== cur.key); else P.hide.push(cur.key);
+  savePrefs(); closeSheet(); load(); render(); App.toast('삭제했어요');
+}
+// ───────── 직접 입력 ─────────
+let addKind = 'card';
+function nowLocal() { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); }
+function openAdd(k) {
+  addKind = k || (tab === 'bank' ? 'in' : tab === 'div' ? 'div' : 'card');
+  const cards = Object.keys(P.cards).sort();
+  const kinds = [['card', '카드 사용'], ['in', '입금'], ['out', '출금'], ['div', '배당·분배금']];
+  let h = `<h3>직접 입력</h3><div class="grid" style="grid-template-columns:repeat(4,1fr)">` + kinds.map(([k, n]) => `<button class="${addKind === k ? 'on' : ''}" onclick="openAdd('${k}')">${n}</button>`).join('') + `</div><div class="form">`;
+  h += `<label>${addKind === 'div' ? '입금일' : '일시'}</label><input id="fDate" type="${addKind === 'div' ? 'date' : 'datetime-local'}" value="${addKind === 'div' ? nowLocal().slice(0, 10) : nowLocal()}">`;
+  if (addKind === 'card') {
+    h += `<label>카드</label><select id="fCard">` + cards.map(c => `<option value="${esc(c)}">${esc(cardName(c))}</option>`).join('') + `<option value="__new">+ 새 카드 이름 입력</option></select><input id="fCardNew" type="text" placeholder="새 카드 이름 (예: 삼성 0000)" style="margin-top:6px;${cards.length ? 'display:none' : ''}">`;
+    h += `<label>가맹점</label><input id="fName" type="text" placeholder="예: OO병원">`;
+    h += `<label>금액 (원)</label><input id="fAmt" type="number" inputmode="numeric" placeholder="0">`;
+    h += `<label>용도</label><select id="fUse"><option value="">체크 안 함</option>${USES.map(u => `<option>${u}</option>`).join('')}</select>`;
+  } else if (addKind === 'div') {
+    h += `<label>종목</label><input id="fName" type="text" placeholder="예: TIGER배당커버드콜액티브">`;
+    h += `<label>증권사</label><select id="fBroker"><option>NH투자증권</option><option>삼성증권</option><option>기타</option></select>`;
+    h += `<label>구분</label><select id="fType"><option>분배금</option><option>배당금</option></select>`;
+    h += `<label>세후 금액 (원)</label><input id="fAmt" type="number" inputmode="numeric" placeholder="0">`;
+    h += `<label>세전 금액 (원, 모르면 비워두기)</label><input id="fGross" type="number" inputmode="numeric" placeholder="">`;
+  } else {
+    h += `<label>계좌</label><select id="fAcc"><option>농협</option><option>토스뱅크</option><option>기타</option></select>`;
+    h += `<label>내용</label><input id="fName" type="text" placeholder="${addKind === 'in' ? '예: 보낸 사람' : '예: 받는 곳'}">`;
+    h += `<label>금액 (원)</label><input id="fAmt" type="number" inputmode="numeric" placeholder="0">`;
+  }
+  h += `</div><div class="acts"><button onclick="closeSheet()">취소</button><button class="btn main" onclick="saveAdd()">저장</button></div>`;
+  openSheet(h);
+  const sel = $('#fCard'); if (sel) sel.onchange = () => { $('#fCardNew').style.display = sel.value === '__new' ? '' : 'none'; };
+}
+function saveAdd() {
+  const amt = Math.round(Number($('#fAmt').value)), name = ($('#fName').value || '').trim(), d = $('#fDate').value;
+  if (!amt || !d) { App.toast('날짜와 금액을 입력해 주세요'); return; }
+  const id = Date.now().toString(36);
+  let m;
+  if (addKind === 'card') {
+    let c = $('#fCard') ? $('#fCard').value : '__new';
+    if (c === '__new') c = ($('#fCardNew').value || '').trim();
+    if (!c) { App.toast('카드를 골라 주세요'); return; }
+    m = { id, kind: 'card', issuer: '', card: c, amount: amt, cancel: amt < 0, inst: '', merchant: name || '(직접 입력)', date: d.replace('T', ' ') };
+    const u = $('#fUse').value; if (u) P.use['m|' + id] = u;
+  } else if (addKind === 'div') {
+    const g = Math.round(Number($('#fGross').value)) || amt;
+    m = { id, kind: 'div', broker: $('#fBroker').value, type: $('#fType').value, name: name || '(종목 미입력)', fullName: name, gross: g, net: amt, tax: g - amt, baseDate: null, date: d };
+  } else {
+    m = { id, kind: 'bank', bank: $('#fAcc').value, account: $('#fAcc').value, dir: addKind, amount: Math.abs(amt), memo: name, type: addKind === 'in' ? '입금' : '출금', date: d.replace('T', ' ') };
+  }
+  P.manual.push(m); savePrefs(); closeSheet();
+  const dd = m.date.slice(0, 7);
+  if (m.kind === 'div') { tab = 'div'; divY = +dd.slice(0, 4); } else { tab = m.kind === 'card' ? 'card' : 'bank'; ym = dd; }
+  load(); render(); App.toast('저장했어요');
+}
 function openSheet(h) { $('#sheetIn').innerHTML = h; $('#sheet').classList.add('on'); }
 function closeSheet() { $('#sheet').classList.remove('on'); }
 $('#sheet').addEventListener('click', ev => { if (ev.target.id === 'sheet') closeSheet(); });
@@ -313,13 +421,15 @@ function vSet() {
     <div class="r"><div>배터리 제한 풀기<div class="lbl">앱 정보 → 배터리 → '제한 없음' 선택 (수집 끊김 방지)</div></div><button class="btn" style="flex:none;padding:9px 14px" onclick="App.openAppSettings()">열기</button></div></div>`;
   h += `<div class="set"><h4>지난 내역 가져오기</h4>
     <div class="r"><div>문자함에서 가져오기<div class="lbl">농협 등 문자로 받은 최근 1년 금융 문자</div></div><button class="btn main" style="flex:none;padding:9px 14px" onclick="smsImport()">가져오기</button></div>
+    <div class="r"><div>카톡 대화 파일 가져오기<div class="lbl">카톡방 ≡ → 설정 → '대화 내용 내보내기' 한 파일 선택 (지난 내역 한 번에)</div></div><button class="btn main" style="flex:none;padding:9px 14px" onclick="App.pickFile()">파일 선택</button></div>
     <div class="r" style="display:block"><div>카톡 내역 붙여넣기<div class="lbl">카톡방에서 문자를 길게 눌러 복사 → 여기 붙여넣기 (여러 개 한 번에 가능)</div></div>
     <textarea id="paste" placeholder="여기에 붙여넣기" style="margin-top:8px"></textarea><button class="btn main" style="width:100%;margin-top:8px" onclick="pasteImport()">인식해서 저장</button></div></div>`;
-  h += `<div class="set"><h4>카드 이름·합계 포함</h4>` + (cards.length ? cards.map(c => `<div class="r"><div style="flex:1"><div class="lbl">${esc(c)}</div><input type="text" value="${esc(P.cards[c].nick)}" placeholder="별명 (예: 개인카드)" onchange="P.cards['${esc(c)}'].nick=this.value.trim();savePrefs()"></div><label class="lbl" style="text-align:center">합계 포함<br><input class="sw" type="checkbox" ${P.cards[c].excl ? '' : 'checked'} onchange="P.cards['${esc(c)}'].excl=!this.checked;savePrefs()"></label></div>`).join('') : `<div class="r lbl">아직 카드 내역이 없어요</div>`) + `</div>`;
+  h += `<div class="set"><h4>카드 이름·합계 포함</h4>` + (cards.length ? cards.map(c => `<div class="r"><div style="flex:1"><div class="lbl">${esc(c)}</div><input type="text" value="${esc(P.cards[c].nick)}" placeholder="별명 (예: 개인카드)" onchange="P.cards['${esc(c)}'].nick=this.value.trim();savePrefs()"></div><label class="lbl" style="text-align:center">합계 포함<br><input class="sw" type="checkbox" ${P.cards[c].excl ? '' : 'checked'} onchange="P.cards['${esc(c)}'].excl=!this.checked;savePrefs()"></label><label class="lbl" style="text-align:center">용도 체크<br><input class="sw" type="checkbox" ${useOn(c) ? 'checked' : ''} onchange="P.cards['${esc(c)}'].use=this.checked;savePrefs()"></label></div>`).join('') : `<div class="r lbl">아직 카드 내역이 없어요</div>`) + `</div>`;
   h += `<div class="set"><h4>보관</h4>
     <div class="r"><div>엑셀(CSV)로 내보내기<div class="lbl">다운로드/머니노트 폴더에 저장</div></div><button class="btn" style="flex:none;padding:9px 14px" onclick="exportCsv()">저장</button></div>
     <div class="r"><div>인식 못 한 알림<div class="lbl">${bad.length}건 — 형식이 달라 분류 못 한 문자</div></div><button class="btn" style="flex:none;padding:9px 14px" onclick="showBad()">보기</button></div>
-    <div class="r"><div>전체 기록 삭제<div class="lbl">저장된 원문·설정 모두 지움</div></div><button class="btn" style="flex:none;padding:9px 14px;color:var(--red)" onclick="wipe()">삭제</button></div></div>`;
+    <div class="r"><div>삭제한 내역 되돌리기<div class="lbl">${P.hide.length}건 숨김</div></div><button class="btn" style="flex:none;padding:9px 14px" onclick="P.hide=[];savePrefs();load();render();App.toast('되돌렸어요')">되돌리기</button></div>
+    <div class="r"><div>전체 기록 삭제<div class="lbl">저장된 원문·직접입력·설정 모두 지움</div></div><button class="btn" style="flex:none;padding:9px 14px;color:var(--red)" onclick="wipe()">삭제</button></div></div>`;
   h += `<div class="lbl" style="text-align:center;line-height:1.6;margin-top:16px">이 앱은 인터넷 권한이 없어요.<br>모든 내역은 이 폰 안에만 저장됩니다.</div>`;
   return h;
 }
@@ -333,13 +443,34 @@ function pasteImport() {
   if (!t.trim()) return;
   const parts = Parser.split(t);
   let ok = 0, fail = 0, dup = 0;
-  parts.forEach(p => {
-    if (!Parser.parse({ text: p, ts: Date.now() })) { fail++; return; }
-    App.addRaw(p, Date.now()) ? ok++ : dup++;
-  });
-  load(); render();
-  App.toast(`저장 ${ok}건` + (dup ? ` · 이미 있음 ${dup}건` : '') + (fail ? ` · 인식 실패 ${fail}건` : ''));
+  importTexts(parts.map(p => ({ text: p, ts: Date.now(), src: 'paste', sender: '붙여넣기' })));
+  const el = $('#paste'); if (el) el.value = '';
 }
+// 여러 메시지 저장 (금융 알림만, 법인카드 제외)
+function importTexts(list) {
+  let fail = 0, skip = 0; const keep = [];
+  list.forEach(x => {
+    const e = Parser.parse(x);
+    if (!e) fail++; else if (e.kind === 'skip') skip++; else keep.push(x);
+  });
+  const r = keep.length ? JSON.parse(App.addMany(JSON.stringify(keep))) : { ok: 0, dup: 0 };
+  load(); render();
+  App.toast(`저장 ${r.ok}건` + (r.dup ? ` · 이미 있음 ${r.dup}건` : '') + (skip ? ` · 법인카드 제외 ${skip}건` : '') + (fail && list.length < 30 ? ` · 인식 실패 ${fail}건` : ''));
+  return r;
+}
+// 카톡 '대화 내보내기' 파일이나 공유받은 메시지
+window.onShared = () => {
+  const t = App.takePending();
+  if (!t || !t.trim()) return;
+  if (Parser.isKakaoExport(t)) {
+    const msgs = Parser.kakaoExport(t).map(m => ({ text: m.text, ts: m.ts, src: 'kakao', sender: m.sender }));
+    const fin = msgs.filter(m => { const e = Parser.parse(m); return e && e.kind !== 'skip'; });
+    importTexts(msgs);
+    if (!fin.length) App.toast('이 파일에서 금융 알림을 찾지 못했어요');
+  } else {
+    importTexts(Parser.split(t).map(p => ({ text: p, ts: Date.now(), src: 'paste', sender: '공유' })));
+  }
+};
 function showBad() {
   let h = `<h3>인식 못 한 알림 ${bad.length}건</h3><div class="lbl">이 문자를 Claude에게 보내주면 인식 규칙을 추가할 수 있어요.</div>`;
   h += bad.slice(-50).reverse().map(r => `<div class="raw">${esc(r.text)}</div>`).join('') || '<div class="empty">없어요</div>';
@@ -352,9 +483,9 @@ function wipe() {
 }
 function exportCsv() {
   const q = s => '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"';
-  let c = '구분,일시,카드/계좌/증권사,내용,금액,세전,분류\n';
+  let c = '구분,일시,카드/계좌/증권사,내용,금액,세전,분류,용도\n';
   E.slice().reverse().forEach(e => {
-    if (e.kind === 'card') c += ['카드' + (e.cancel ? '취소' : ''), e.date, cardName(e.card), e.merchant, e.amount, '', catOf(e)].map(q).join(',') + '\n';
+    if (e.kind === 'card') c += ['카드' + (e.cancel ? '취소' : ''), e.date, cardName(e.card), e.merchant, e.amount, '', catOf(e), useOf(e)].map(q).join(',') + '\n';
     else if (e.kind === 'bank') c += [e.dir === 'in' ? '입금' : '출금', e.date, e.account, e.memo || e.type, e.dir === 'in' ? e.amount : -e.amount, '', e.type].map(q).join(',') + '\n';
     else c += [e.type, e.date, e.broker, e.name, e.net, e.gross, ''].map(q).join(',') + '\n';
   });
@@ -365,6 +496,7 @@ function exportCsv() {
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { tab = b.dataset.t; render(); });
 window.onAppResume = () => { load(); if (!$('#sheet').classList.contains('on')) render(); };
 load(); render();
+setTimeout(() => window.onShared(), 50);
 </script>
 </body>
 </html>

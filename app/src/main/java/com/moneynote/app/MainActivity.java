@@ -24,15 +24,22 @@ import androidx.core.app.NotificationManagerCompat;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.Set;
 
 public class MainActivity extends Activity {
     private static final int REQ_SMS = 7;
+    private static final int REQ_FILE = 8;
     private WebView web;
     private int pendingSmsDays = 0;
+    /** 공유받거나 고른 카톡 대화 파일/문자 (화면이 가져갈 때까지 보관) */
+    private String pending = "";
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -47,6 +54,65 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "App");
         web.loadUrl("file:///android_asset/index.html");
         setContentView(web);
+        takeIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        takeIntent(i);
+        web.evaluateJavascript("window.onShared && onShared()", null);
+    }
+
+    /** 카톡 '대화 내보내기' 파일이나 메시지 공유를 받음 */
+    private void takeIntent(Intent i) {
+        if (i == null || !Intent.ACTION_SEND.equals(i.getAction())) return;
+        Uri u = i.getParcelableExtra(Intent.EXTRA_STREAM);
+        if (u != null) pending = readText(u);
+        else {
+            CharSequence t = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
+            pending = t == null ? "" : t.toString();
+        }
+        i.setAction(Intent.ACTION_MAIN);
+    }
+
+    /** txt 또는 zip(안의 txt 모두) 읽기 */
+    private String readText(Uri u) {
+        try (InputStream in = getContentResolver().openInputStream(u)) {
+            byte[] all = readAll(in);
+            if (all.length > 1 && all[0] == 'P' && all[1] == 'K') {
+                StringBuilder sb = new StringBuilder();
+                try (ZipInputStream z = new ZipInputStream(new java.io.ByteArrayInputStream(all))) {
+                    ZipEntry e;
+                    while ((e = z.getNextEntry()) != null) {
+                        if (e.getName().toLowerCase().endsWith(".txt"))
+                            sb.append(new String(readAll(z), StandardCharsets.UTF_8)).append('\n');
+                    }
+                }
+                return sb.toString();
+            }
+            return new String(all, StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            toast("파일을 읽지 못했어요");
+            return "";
+        }
+    }
+
+    private static byte[] readAll(InputStream in) throws java.io.IOException {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        byte[] buf = new byte[65536];
+        int n;
+        while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+        return b.toByteArray();
+    }
+
+    @Override
+    protected void onActivityResult(int code, int res, Intent data) {
+        super.onActivityResult(code, res, data);
+        if (code == REQ_FILE && res == RESULT_OK && data != null && data.getData() != null) {
+            pending = readText(data.getData());
+            web.evaluateJavascript("window.onShared && onShared()", null);
+        }
     }
 
     @Override
@@ -99,6 +165,35 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public boolean addRaw(String text, long ts) {
             return Store.add(MainActivity.this, "paste", "붙여넣기", text, ts);
+        }
+
+        /** 여러 건 저장: [{text, ts, src, sender}] → {"ok":n,"dup":n} */
+        @JavascriptInterface public String addMany(String json) {
+            int ok = 0, dup = 0;
+            try {
+                JSONArray a = new JSONArray(json);
+                for (int i = 0; i < a.length(); i++) {
+                    JSONObject o = a.getJSONObject(i);
+                    if (Store.add(MainActivity.this, o.optString("src", "paste"), o.optString("sender", ""),
+                            o.optString("text"), o.optLong("ts", System.currentTimeMillis()))) ok++;
+                    else dup++;
+                }
+            } catch (Exception ignored) {}
+            return "{\"ok\":" + ok + ",\"dup\":" + dup + "}";
+        }
+
+        /** 공유받은 내용 꺼내기 (한 번 꺼내면 비움) */
+        @JavascriptInterface public String takePending() {
+            String p = pending;
+            pending = "";
+            return p;
+        }
+
+        @JavascriptInterface public void pickFile() {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,
+                            new String[]{"text/plain", "application/zip", "application/octet-stream"});
+            runOnUiThread(() -> startActivityForResult(i, REQ_FILE));
         }
 
         @JavascriptInterface public void removeRaw(String idsJson) {

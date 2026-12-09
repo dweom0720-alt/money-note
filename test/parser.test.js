@@ -16,7 +16,7 @@ const S = {
 const r = k => P.parse({ text: S[k], ts: TS });
 let x;
 x = r('samsung'); assert.deepStrictEqual([x.kind,x.card,x.amount,x.merchant,x.date,x.inst],['card','삼성 1234',222000,'아이큐안경','2026-12-09 15:24','일시불']);
-x = r('samsungCorp'); assert.deepStrictEqual([x.card,x.amount,x.merchant],['삼성법인 5678',161000,'한정식궁원']);
+x = r('samsungCorp'); assert.deepStrictEqual([x.kind,x.why],['skip','법인카드']);
 x = r('hyundaiMob'); assert.deepStrictEqual([x.card,x.amount,x.merchant,x.date],['현대 모빌리티',19200,'코오롱글로벌FS춘향점순천방향','2026-12-03 07:39']);
 x = r('hyundaiG'); assert.deepStrictEqual([x.card,x.amount,x.merchant],['현대 지마켓스마일',2900,'꼭멤버']);
 x = r('tossAuto'); assert.deepStrictEqual([x.kind,x.bank,x.dir,x.amount,x.memo,x.type],['bank','토스뱅크','out',50000,'삼성화12049','요금납부 출금']);
@@ -40,4 +40,30 @@ const blob = Object.values(S).join('\n\n');
 const parts = P.split(blob);
 assert.strictEqual(parts.length, 9, 'split=' + parts.length + '\n' + parts.join('\n-----\n'));
 assert.ok(parts.every(p => P.parse({ text: p, ts: TS })));
+// 카톡 대화 내보내기 파일
+const exp = `삼성카드 님과 카카오톡 대화
+저장한 날짜 : 2027-01-03 10:00:00
+
+--------------- 2026년 12월 9일 수요일 ---------------
+[삼성카드] [오후 3:24] ${S.samsung}
+[삼성카드] [오후 4:01] 삼성1234 이용대금 명세서 안내입니다.
+--------------- 2027년 1월 2일 토요일 ---------------
+[삼성카드] [오전 12:05] 삼성1234승인 홍*동
+9,800원 일시불
+01/02 00:04 카카오T택시
+누적9,800원`;
+assert.ok(P.isKakaoExport(exp));
+const km = P.kakaoExport(exp);
+assert.strictEqual(km.length, 3);
+x = P.parse(km[0]); assert.deepStrictEqual([x.card,x.amount,x.date],['삼성 1234',222000,'2026-12-09 15:24']);
+assert.strictEqual(P.parse(km[1]), null);
+x = P.parse(km[2]); assert.deepStrictEqual([x.amount,x.merchant,x.date],[9800,'카카오T택시','2027-01-02 00:04']);
+// PC·아이폰 형식
+const exp2 = `2026. 12. 9. 오후 3:24, 삼성카드 : ${S.samsung}
+2026. 12. 10. 오전 9:00, 삼성카드 : 삼성1234승인 홍*동
+5,000원 일시불
+12/10 09:00 온누리약국
+누적5,000원`;
+const k2 = P.kakaoExport(exp2);
+assert.strictEqual(k2.length, 2); assert.strictEqual(P.parse(k2[1]).merchant, '온누리약국');
 console.log('모든 인식 테스트 통과');

@@ -35,10 +35,16 @@
       if (/회원님|안내입니다/.test(s)) continue;
       // 삼성0033승인 / 삼성법인4903 / 삼성0033취소 / 삼성0033해외승인
       m = s.match(/^삼성\s*(법인|체크|가족)?\s*(\d{4})\s*(해외)?\s*(승인|취소|결제)?/);
-      if (m) { issuer = '삼성카드'; card = '삼성' + (m[1] || '') + ' ' + m[2]; cancel = /취소/.test(s); head = i; break; }
+      if (m) {
+        if (m[1] === '법인') return { kind: 'skip', why: '법인카드' };   // 법인카드는 모으지 않음
+        issuer = '삼성카드'; card = '삼성' + (m[1] || '') + ' ' + m[2]; cancel = /취소/.test(s); head = i; break;
+      }
       // 현대 모빌리티 승인 / 현대 지마켓스마일승인 / 현대카드M 승인
       m = s.match(/^현대(?:카드)?\s*(.*?)\s*(해외)?\s*(승인|취소)/);
-      if (m) { issuer = '현대카드'; card = '현대 ' + (m[1] || '카드').trim(); cancel = m[3] === '취소'; head = i; break; }
+      if (m) {
+        if (/법인/.test(m[1] || '')) return { kind: 'skip', why: '법인카드' };
+        issuer = '현대카드'; card = '현대 ' + (m[1] || '카드').trim(); cancel = m[3] === '취소'; head = i; break;
+      }
     }
     if (head < 0) return null;
     var amount = null, inst = '', date = null, merchant = '';
@@ -186,6 +192,37 @@
     return merged;
   }
 
-  var api = { parse: parse, split: split, shortName: shortName };
+  // 카카오톡 '대화 내보내기' 파일 → 메시지별 {text, ts, sender}
+  function h24(ap, h) { h = +h; if (ap === '오후' && h < 12) h += 12; if (ap === '오전' && h === 12) h = 0; return h; }
+  function kakaoExport(blob) {
+    var L = String(blob).replace(/^\uFEFF/, '').replace(/\r/g, '').split('\n');
+    var out = [], cur = null, day = null, m;
+    var reDay = /^-+\s*(\d{4})년\s*(\d{1,2})월\s*(\d{1,2})일.*?-+\s*$/;
+    var reA = /^\[(.+?)\]\s*\[(오전|오후)\s*(\d{1,2}):(\d{2})\]\s?(.*)$/;
+    var reB = /^(\d{4})\s*[년.]\s*(\d{1,2})\s*[월.]\s*(\d{1,2})\s*[일.]?\s*(오전|오후)\s*(\d{1,2}):(\d{2}),\s*(.+?)\s:\s?(.*)$/;
+    var reDayB = /^(\d{4})\s*[년.]\s*(\d{1,2})\s*[월.]\s*(\d{1,2})\s*[일.]?\s*(?:[월화수목금토일]요일)?\s*$/;
+    function push() { if (cur && cur.text.trim()) { cur.text = cur.text.trim(); out.push(cur); } cur = null; }
+    for (var i = 0; i < L.length; i++) {
+      var l = L[i];
+      if ((m = l.match(reDay))) { push(); day = [+m[1], +m[2], +m[3]]; continue; }
+      if ((m = l.match(reA)) && day) {
+        push();
+        cur = { sender: m[1], ts: new Date(day[0], day[1] - 1, day[2], h24(m[2], m[3]), +m[4]).getTime(), text: m[5] };
+        continue;
+      }
+      if ((m = l.match(reB))) {
+        push();
+        cur = { sender: m[7], ts: new Date(+m[1], +m[2] - 1, +m[3], h24(m[4], m[5]), +m[6]).getTime(), text: m[8] };
+        continue;
+      }
+      if (reDayB.test(l.trim()) && !cur) continue;
+      if (cur) cur.text += '\n' + l;
+    }
+    push();
+    return out;
+  }
+  function isKakaoExport(t) { return /카카오톡 대화|저장한 날짜|^-{5,}\s*\d{4}년/m.test(String(t).slice(0, 2000)); }
+
+  var api = { parse: parse, split: split, shortName: shortName, kakaoExport: kakaoExport, isKakaoExport: isKakaoExport };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Parser = api;
 })(this);
