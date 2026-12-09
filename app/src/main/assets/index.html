@@ -120,10 +120,41 @@ const RULES = [
 ];
 
 let P = {}, raw = [], E = [], bad = [];
-let tab = 'card', ym = ymNow(), cardF = '전체', bankF = '전체', useF = '', divY = new Date().getFullYear();
+let tab = 'card', ym = ymNow(), bym = ymNow(), cardF = '전체', bankF = '전체', useF = '', divY = new Date().getFullYear();
 // 용도 체크 (병원·약국·택시·기타)
 const USES = ['병원', '약국', '택시', '기타'];
 const USE_AUTO = [['병원', /병원|의원|치과|한의원|안과|클리닉|메디컬|의료원/], ['약국', /약국|팜$|파마시/], ['택시', /택시|카카오T|카카오모빌리티|티머니|우티|UT\b|타다/i]];
+// 결제일별 일시불·할부 이용기간 [시작 월차, 시작일, 끝 월차, 끝일('L'=말일)] — 각 카드사 홈페이지 기준(2026.10 확인)
+const BILL = {
+  '삼성카드': { 1: [-2, 20, -1, 18], 5: [-2, 24, -1, 22], 10: [-2, 29, -1, 27], 11: [-2, 30, -1, 28], 12: [-2, 31, -1, 29], 13: [-1, 1, -1, 'L'], 14: [-1, 1, -1, 'L'], 15: [-1, 3, 0, 2], 18: [-1, 6, 0, 5], 21: [-1, 9, 0, 8], 22: [-1, 10, 0, 9], 23: [-1, 11, 0, 10], 24: [-1, 12, 0, 11], 25: [-1, 13, 0, 12], 26: [-1, 14, 0, 13] },
+  '현대카드': { 1: [-2, 20, -1, 19], 5: [-2, 24, -1, 23], 10: [-2, 29, -1, 28], 12: [-1, 1, -1, 'L'], 15: [-1, 4, 0, 3], 20: [-1, 9, 0, 8], 23: [-1, 12, 0, 11], 24: [-1, 13, 0, 12], 25: [-1, 14, 0, 13], 26: [-1, 15, 0, 14] }
+};
+function issuerOf(c) { return /^삼성/.test(c) ? '삼성카드' : /^현대/.test(c) ? '현대카드' : ''; }
+function ds(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+// 결제월(ym)에 청구되는 이용기간 [시작, 끝] (YYYY-MM-DD)
+function period(iss, m) {
+  const pd = P.payDay && P.payDay[iss], t = pd && BILL[iss] && BILL[iss][pd];
+  if (!t) return null;
+  const [y, mo] = m.split('-').map(Number);
+  const st = new Date(y, mo - 1 + t[0], t[1]);              // 31일이 없는 달은 다음 날로 넘어감
+  const last = new Date(y, mo + t[2], 0).getDate();
+  const en = new Date(y, mo - 1 + t[2], t[3] === 'L' ? last : Math.min(t[3], last));
+  return [ds(st), ds(en)];
+}
+function inMonth(e) {
+  if (!P.billMode || e.kind !== 'card') return e.date.startsWith(ym);
+  const pr = period(issuerOf(e.card), ym);
+  if (!pr) return e.date.startsWith(ym);
+  const d = e.date.slice(0, 10);
+  return d >= pr[0] && d <= pr[1];
+}
+function billYmNow() {
+  const today = ds(new Date()), iss = Object.keys(BILL).find(i => P.payDay && P.payDay[i]);
+  if (!iss) return shiftYm(ymNow(), 1);
+  for (let k = 0; k < 3; k++) { const m = shiftYm(ymNow(), k), pr = period(iss, m); if (pr && today >= pr[0] && today <= pr[1]) return m; }
+  return shiftYm(ymNow(), 1);
+}
+function setBill(on) { P.billMode = on; savePrefs(); ym = on ? billYmNow() : ymNow(); render(); }
 function useOn(c) { const x = P.cards[c]; if (x && x.use != null) return !!x.use; return /^삼성 \d{4}$/.test(c); }
 function useOf(e) {
   if (e.kind !== 'card' || !useOn(e.card)) return '';
@@ -164,7 +195,7 @@ function keyOf(e) {
 
 function load() {
   try { P = JSON.parse(App.getPrefs() || '{}'); } catch (e) { P = {}; }
-  P.cards = P.cards || {}; P.cat = P.cat || {}; P.hide = P.hide || []; P.use = P.use || {}; P.manual = P.manual || [];
+  P.payDay = P.payDay || {}; P.cards = P.cards || {}; P.cat = P.cat || {}; P.hide = P.hide || []; P.use = P.use || {}; P.manual = P.manual || [];
   raw = JSON.parse(App.getRaw() || '[]');
   const seen = new Set(), hide = new Set(P.hide);
   E = []; bad = [];
@@ -199,18 +230,26 @@ function listenerWarn() {
 
 // ───────── 카드 ─────────
 function cardRows(noUse) {
-  return E.filter(e => e.kind === 'card' && e.date.startsWith(ym) && (cardF === '전체' ? !cardOff(e.card) : e.card === cardF)
+  return E.filter(e => e.kind === 'card' && inMonth(e) && (cardF === '전체' ? !cardOff(e.card) : e.card === cardF)
     && (noUse || !useF || (useF === '미체크' ? useOf(e) === '' && useOn(e.card) : useOf(e) === useF)));
 }
 function vCard() {
-  const all = E.filter(e => e.kind === 'card' && e.date.startsWith(ym));
+  const all = E.filter(e => e.kind === 'card' && inMonth(e));
   const cards = [...new Set(E.filter(e => e.kind === 'card').map(e => e.card))].sort();
   const base = cardRows(true);
   const rows = cardRows();
   const total = base.reduce((s, e) => s + e.amount, 0);
-  let h = listenerWarn() + monthNav();
+  let h = listenerWarn();
+  h += `<div class="chips" style="justify-content:center;margin-top:8px"><button class="${P.billMode ? '' : 'on'}" onclick="setBill(false)">사용월 기준</button><button class="${P.billMode ? 'on' : ''}" onclick="setBill(true)">결제월(청구) 기준</button></div>`;
+  if (P.billMode) {
+    h += `<div class="month"><button onclick="ym=shiftYm(ym,-1);render()">‹</button><b>${ymLabel(ym)} 결제분</b><button onclick="ym=shiftYm(ym,1);render()">›</button></div>`;
+    const iss = [...new Set(cards.map(issuerOf).filter(Boolean))];
+    const miss = iss.filter(i => !P.payDay[i]);
+    h += `<div class="lbl" style="text-align:center;line-height:1.6;margin:-4px 0 8px">` + iss.filter(i => P.payDay[i]).map(i => { const pr = period(i, ym); return `${i} ${P.payDay[i]}일 결제: ${+pr[0].slice(5, 7)}/${+pr[0].slice(8)} ~ ${+pr[1].slice(5, 7)}/${+pr[1].slice(8)} 사용분`; }).join('<br>') + `</div>`;
+    if (miss.length) h += `<div class="warn">${miss.join('·')} 결제일이 설정되지 않아 이 카드사는 사용월 기준으로 보여요.<br><button class="btn main" onclick="tab='set';render()">설정에서 결제일 고르기</button></div>`;
+  } else h += monthNav();
   h += `<div class="chips">` + ['전체', ...cards].map(c => `<button class="${c === cardF ? 'on' : ''}" onclick="cardF='${esc(c)}';useF='';render()">${esc(c === '전체' ? '전체' : cardName(c))}</button>`).join('') + `</div>`;
-  h += `<div class="box"><div class="lbl">${cardF === '전체' ? '이번 달 카드 사용' : esc(cardName(cardF))}${cardF === '전체' && cards.some(cardOff) ? ' (합계 제외 카드 빼고)' : ''}</div><div class="big">${won(total)}</div><div class="lbl">${base.filter(e => !e.cancel).length}건</div>`;
+  h += `<div class="box"><div class="lbl">${cardF === '전체' ? (P.billMode ? '청구 예정 금액(승인 기준 추정)' : '이번 달 카드 사용') : esc(cardName(cardF))}${cardF === '전체' && cards.some(cardOff) ? ' (합계 제외 카드 빼고)' : ''}</div><div class="big">${won(total)}</div><div class="lbl">${base.filter(e => !e.cancel).length}건</div>`;
   if (cardF === '전체' && cards.length > 1) {
     h += `<div style="margin-top:10px">` + cards.map(c => {
       const s = all.filter(e => e.card === c).reduce((a, e) => a + e.amount, 0);
@@ -258,7 +297,8 @@ function dayList(rows, fn) {
 function cardText() {
   const rows = cardRows().slice().reverse();
   const title = (cardF === '전체' ? '카드' : cardName(cardF)) + (useF ? ' ' + useF : '');
-  let t = `[${ymLabel(ym)} ${title} 사용내역]\n합계 ${won(rows.reduce((s, e) => s + e.amount, 0))} (${rows.length}건)\n`;
+  const per = P.billMode ? [...new Set(rows.map(e => issuerOf(e.card)))].map(i => { const pr = period(i, ym); return pr ? `${i} ${pr[0].slice(5).replace('-', '/')}~${pr[1].slice(5).replace('-', '/')}` : ''; }).filter(Boolean).join(', ') : '';
+  let t = `[${ymLabel(ym)}${P.billMode ? ' 결제분' : ''} ${title} 사용내역]\n` + (per ? `이용기간: ${per}\n` : '') + `합계 ${won(rows.reduce((s, e) => s + e.amount, 0))} (${rows.length}건)\n`;
   const cards = [...new Set(rows.map(e => e.card))];
   cards.forEach(c => {
     const r = rows.filter(e => e.card === c);
@@ -269,13 +309,13 @@ function cardText() {
 }
 
 // ───────── 입출금 ─────────
-function bankRows() { return E.filter(e => e.kind === 'bank' && e.date.startsWith(ym) && (bankF === '전체' || e.account === bankF)); }
+function bankRows() { return E.filter(e => e.kind === 'bank' && e.date.startsWith(bym) && (bankF === '전체' || e.account === bankF)); }
 function vBank() {
   const accs = [...new Set(E.filter(e => e.kind === 'bank').map(e => e.account))].sort();
   const rows = bankRows();
   const inn = rows.filter(e => e.dir === 'in').reduce((s, e) => s + e.amount, 0);
   const out = rows.filter(e => e.dir === 'out').reduce((s, e) => s + e.amount, 0);
-  let h = listenerWarn() + monthNav();
+  let h = listenerWarn() + `<div class="month"><button onclick="bym=shiftYm(bym,-1);render()">‹</button><b>${ymLabel(bym)}</b><button onclick="bym=shiftYm(bym,1);render()">›</button></div>`;
   h += `<div class="chips">` + ['전체', ...accs].map(c => `<button class="${c === bankF ? 'on' : ''}" onclick="bankF='${esc(c)}';render()">${esc(c)}</button>`).join('') + `</div>`;
   h += `<div class="box"><div class="row"><div><div class="lbl">입금</div><div class="big plus" style="font-size:21px">${won(inn)}</div></div><div style="text-align:right"><div class="lbl">출금</div><div class="big minus" style="font-size:21px">${won(out)}</div></div></div><div class="lbl" style="margin-top:6px">차이 ${won(inn - out)} · ${rows.length}건</div></div>`;
   if (!rows.length) return h + `<div class="empty">이 달의 입출금 내역이 없어요</div>`;
@@ -287,7 +327,7 @@ function bankText() {
   const rows = bankRows().slice().reverse();
   const inn = rows.filter(e => e.dir === 'in').reduce((s, e) => s + e.amount, 0);
   const out = rows.filter(e => e.dir === 'out').reduce((s, e) => s + e.amount, 0);
-  let t = `[${ymLabel(ym)} ${bankF === '전체' ? '' : bankF + ' '}입출금 내역]\n입금 ${won(inn)} / 출금 ${won(out)}\n\n`;
+  let t = `[${ymLabel(bym)} ${bankF === '전체' ? '' : bankF + ' '}입출금 내역]\n입금 ${won(inn)} / 출금 ${won(out)}\n\n`;
   rows.forEach(e => { t += `${e.date.slice(5, 16).replace('-', '/')} ${e.dir === 'in' ? '입금' : '출금'} ${won(e.amount)} ${e.memo || e.type} (${e.account})\n`; });
   return t.trim();
 }
@@ -404,7 +444,7 @@ function saveAdd() {
   }
   P.manual.push(m); savePrefs(); closeSheet();
   const dd = m.date.slice(0, 7);
-  if (m.kind === 'div') { tab = 'div'; divY = +dd.slice(0, 4); } else { tab = m.kind === 'card' ? 'card' : 'bank'; ym = dd; }
+  if (m.kind === 'div') { tab = 'div'; divY = +dd.slice(0, 4); } else if (m.kind === 'bank') { tab = 'bank'; bym = dd; } else { tab = 'card'; if (!P.billMode) ym = dd; }
   load(); render(); App.toast('저장했어요');
 }
 function openSheet(h) { $('#sheetIn').innerHTML = h; $('#sheet').classList.add('on'); }
@@ -424,6 +464,7 @@ function vSet() {
     <div class="r"><div>카톡 대화 파일 가져오기<div class="lbl">카톡방 ≡ → 설정 → '대화 내용 내보내기' 한 파일 선택 (지난 내역 한 번에)</div></div><button class="btn main" style="flex:none;padding:9px 14px" onclick="App.pickFile()">파일 선택</button></div>
     <div class="r" style="display:block"><div>카톡 내역 붙여넣기<div class="lbl">카톡방에서 문자를 길게 눌러 복사 → 여기 붙여넣기 (여러 개 한 번에 가능)</div></div>
     <textarea id="paste" placeholder="여기에 붙여넣기" style="margin-top:8px"></textarea><button class="btn main" style="width:100%;margin-top:8px" onclick="pasteImport()">인식해서 저장</button></div></div>`;
+  h += `<div class="set"><h4>카드 결제일 (결제월 기준 보기에 사용)</h4>` + Object.keys(BILL).map(i => `<div class="r"><div>${i}<div class="lbl">${P.payDay[i] ? (() => { const pr = period(i, shiftYm(ymNow(), 1)); return `예: ${ymLabel(shiftYm(ymNow(), 1))} 결제 = ${pr[0].slice(5).replace('-', '/')} ~ ${pr[1].slice(5).replace('-', '/')} 사용분`; })() : '결제일을 골라 주세요'}</div></div><select style="flex:none;width:96px;padding:9px;border:1px solid var(--line);border-radius:10px;font-size:15px" onchange="P.payDay['${i}']=+this.value||0;savePrefs();render()"><option value="">선택</option>${Object.keys(BILL[i]).map(d => `<option value="${d}" ${+P.payDay[i] === +d ? 'selected' : ''}>${d}일</option>`).join('')}</select></div>`).join('') + `<div class="lbl" style="padding:8px 0 12px">카드사 사정·휴일로 1~2일 달라질 수 있고, 실제 청구는 승인일이 아닌 매출 접수일 기준이라 기간 끝 무렵 사용분은 다음 달로 넘어갈 수 있음</div></div>`;
   h += `<div class="set"><h4>카드 이름·합계 포함</h4>` + (cards.length ? cards.map(c => `<div class="r"><div style="flex:1"><div class="lbl">${esc(c)}</div><input type="text" value="${esc(P.cards[c].nick)}" placeholder="별명 (예: 개인카드)" onchange="P.cards['${esc(c)}'].nick=this.value.trim();savePrefs()"></div><label class="lbl" style="text-align:center">합계 포함<br><input class="sw" type="checkbox" ${P.cards[c].excl ? '' : 'checked'} onchange="P.cards['${esc(c)}'].excl=!this.checked;savePrefs()"></label><label class="lbl" style="text-align:center">용도 체크<br><input class="sw" type="checkbox" ${useOn(c) ? 'checked' : ''} onchange="P.cards['${esc(c)}'].use=this.checked;savePrefs()"></label></div>`).join('') : `<div class="r lbl">아직 카드 내역이 없어요</div>`) + `</div>`;
   h += `<div class="set"><h4>보관</h4>
     <div class="r"><div>엑셀(CSV)로 내보내기<div class="lbl">다운로드/머니노트 폴더에 저장</div></div><button class="btn" style="flex:none;padding:9px 14px" onclick="exportCsv()">저장</button></div>
