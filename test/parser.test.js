@@ -47,6 +47,13 @@ assert.deepStrictEqual([x.broker,x.type,x.name,x.net,x.gross,x.date],['삼성증
 assert.deepStrictEqual([x.owner,x.acct],['홍*동','7000****-01']);
 x = P.parse({ text: '[삼성증권] 분배금 입금\n상품명: 삼성KODEX200TR증권상장지수투자신탁[주식]\n입금액 10,000원', ts: TS });
 assert.strictEqual(x.name, 'KODEX200TR증권상장지수투자신탁[주식]'.replace(/증권상장지수.*$/,''));
+// 종목코드만 오는 경우 (472150 = TIGER배당커버드콜액티브)
+const nhBase = (l) => `[NH투자증권] 분배금 입금 안내\n1111111***1 홍*동 님 계좌로 분배금 입금 안내 드립니다.\n\n1. ${l}\n2. 기준일 : 2026.11.28\n3. 세전금액 : 10,000원\n  세후금액 :8,460원\n  세금합계 : 1,540원\n4. 입금일: 2026.12.02`;
+for (const l of ['종목명 : 472150', '종목명 : A472150', '종목코드 : 472150', '종목명 : TIGER 배당프리미엄액티브(472150)']) {
+  x = P.parse({ text: nhBase(l), ts: TS }); assert.deepStrictEqual([x.name, x.code, x.net], ['TIGER배당커버드콜액티브', '472150', 8460], l);
+}
+x = P.parse({ text: nhBase('종목명 : 999990'), ts: TS }); assert.strictEqual(x.name, '종목코드 999990');
+x = P.parse({ text: nhBase('종목명 : KODEX 미국배당다우존스'), ts: TS }); assert.strictEqual(x.name, 'KODEX 미국배당다우존스');
 // 분배금 지급 예정 안내는 제외
 assert.strictEqual(P.parse({ text: '[NH투자증권] 분배금 지급 예정 안내\n종목명 : TIGER배당커버드콜액티브\n지급예정일 : 2026.12.03\n예상 분배금 : 1,400,000원', ts: TS }), null);
 // 카톡 대화 내보내기 파일

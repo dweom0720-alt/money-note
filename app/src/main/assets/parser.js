@@ -132,6 +132,11 @@
     }
     return n || '(종목 미확인)';
   }
+  // 종목코드 → 종목명 (문자에 코드만 오는 경우). 이름이 바뀐 종목은 기존 이름으로 맞춰 한 종목으로 집계
+  var CODES = {
+    '472150': 'TIGER배당커버드콜액티브'
+  };
+  function codeOf(s) { var m = String(s || '').match(/(?:^|[^0-9A-Z])A?([0-9][0-9A-Z]{5})(?![0-9A-Z])/); return m ? m[1] : ''; }
   function field(t, labels) {
     for (var i = 0; i < labels.length; i++) {
       var re = new RegExp(labels[i] + '\\s*[:：]?\\s*([\\d,]+)\\s*원');
@@ -148,6 +153,11 @@
       ((t.match(/\[([^\]]*증권)\]/) || [])[1] || '증권사');
     var type = /분배/.test(t) ? '분배금' : '배당금';
     var nm = t.match(/(?:종목|상품|펀드)\s*명?\s*[:：]\s*([^\n]+)/) || t.match(/(?:종목|상품)\s*명\s*([^\n:：]+)/) || t.match(/종목\s*[:：]?\s*([^\n]+)/);
+    // 종목코드: '종목코드 : 472150', '종목명 : 472150', 'TIGER…(472150)' 모두 처리
+    var code = (t.match(/(?:종목|상품)?\s*코드\s*[:：]?\s*A?([0-9][0-9A-Z]{5})/) || [])[1] || (nm ? codeOf(nm[1]) : '');
+    var nmText = nm ? nm[1].replace(/코드\s*[:：]?\s*A?[0-9][0-9A-Z]{5}/, '').replace(/\(?\s*A?[0-9][0-9A-Z]{5}\s*\)?/, '').trim() : '';
+    if (/^코드/.test(nmText) || !/[가-힣A-Za-z]{2}/.test(nmText)) nmText = '';
+    var name = code && CODES[code] ? CODES[code] : nmText ? shortName(nmText) : code ? '종목코드 ' + code : '(종목 미확인)';
     var gross = field(t, ['세전금액', '세전', '배당금액', '분배금액', '지급금액']);
     var net = field(t, ['세후금액', '세후', '실지급액', '입금액', '입금금액']);
     var tax = field(t, ['세금합계', '세금', '원천징수']);
@@ -167,9 +177,9 @@
     if ((mo = t.match(/([\d*][\d*\-]{5,})\s+([가-힣A-Za-z*]{2,6})\s*(?:님|고객님|회원님)\s*(?:의\s*)?계좌/))) { acct = mo[1]; owner = mo[2]; }
     if (!acct && (mo = t.match(/계좌\s*(?:번호)?\s*[:：]?\s*([\d*][\d*\-]{5,})/))) acct = mo[1];
     if (!owner && (mo = t.match(/([가-힣A-Za-z]*\*[가-힣A-Za-z*]*|[가-힣]{2,4})\s*(?:님|고객님|회원님)(?![가-힣])/))) owner = mo[1];
-    return { kind: 'div', broker: broker, type: type, name: nm ? shortName(nm[1]) : '(종목 미확인)',
-      fullName: nm ? nm[1].trim() : '', gross: gross, net: net, tax: tax == null ? gross - net : tax,
-      baseDate: base ? ymd(base) : null, owner: owner, acct: acct, dateGuessed: dateGuessed, date: date.slice(0, 10), guessed: !nm };
+    return { kind: 'div', broker: broker, type: type, name: name, code: code,
+      fullName: nmText || (nm ? nm[1].trim() : ''), gross: gross, net: net, tax: tax == null ? gross - net : tax,
+      baseDate: base ? ymd(base) : null, owner: owner, acct: acct, dateGuessed: dateGuessed, date: date.slice(0, 10), guessed: !nm && !code };
   }
 
   function parse(rec) {
