@@ -205,7 +205,7 @@ function keyOf(e) {
 
 function load() {
   try { P = JSON.parse(App.getPrefs() || '{}'); } catch (e) { P = {}; }
-  P.payDay = P.payDay || {}; P.accts = P.accts || {}; P.cards = P.cards || {}; P.cat = P.cat || {}; P.hide = P.hide || []; P.use = P.use || {}; P.manual = P.manual || [];
+  P.payDay = P.payDay || {}; P.owners = P.owners || {}; P.accts = P.accts || {}; P.cards = P.cards || {}; P.cat = P.cat || {}; P.hide = P.hide || []; P.use = P.use || {}; P.manual = P.manual || [];
   raw = JSON.parse(App.getRaw() || '[]');
   const seen = new Set(), hide = new Set(P.hide);
   E = []; bad = [];
@@ -345,31 +345,48 @@ function bankText() {
 }
 
 // ───────── 배당·분배금 ─────────
-function divRows() { return E.filter(e => e.kind === 'div' && e.date.startsWith(String(divY))); }
+// 받은 계좌(누구 계좌) — 별명은 설정에서
+let ownF = '전체';
+function ownKey(e) { return e.ownLabel ? 'm:' + e.ownLabel : [e.broker, e.owner || '', e.acct || ''].join('|'); }
+function ownName(e) {
+  const k = ownKey(e); if (P.owners[k]) return P.owners[k];
+  if (e.ownLabel) return e.ownLabel;
+  if (!e.owner && !e.acct) return e.broker + ' (계좌 미확인)';
+  return (e.owner || '') + ' ' + e.broker.replace('증권', '') + (e.acct ? ' ' + e.acct.slice(-5) : '');
+}
+function divAll() { return E.filter(e => e.kind === 'div' && e.date.startsWith(String(divY))); }
+function divRows() { return divAll().filter(e => ownF === '전체' || ownKey(e) === ownF); }
 function vDiv() {
   const rows = divRows();
   const net = rows.reduce((s, e) => s + e.net, 0), gross = rows.reduce((s, e) => s + e.gross, 0);
   const prev = E.filter(e => e.kind === 'div' && e.date.startsWith(String(divY - 1))).reduce((s, e) => s + e.net, 0);
   let h = listenerWarn();
   h += `<div class="month"><button onclick="divY--;render()">‹</button><b>${divY}년</b><button onclick="divY++;render()">›</button></div>`;
-  h += `<div class="box"><div class="lbl">연간 받은 배당·분배금 (세후)</div><div class="big">${won(net)}</div><div class="lbl">세전 ${won(gross)} · 세금 ${won(gross - net)}${prev ? ` · 전년 ${won(prev)} 대비 ${net >= prev ? '+' : ''}${won(net - prev)}` : ''}</div>`;
+  const owns = {}; E.filter(e => e.kind === 'div').forEach(e => { owns[ownKey(e)] = ownName(e); });
+  if (ownF !== '전체' && !owns[ownF]) ownF = '전체';
+  if (Object.keys(owns).length > 1) h += `<div class="chips">` + [['전체', '전체 계좌'], ...Object.entries(owns)].map(([k, n]) => `<button class="${k === ownF ? 'on' : ''}" onclick="ownF=${JSON.stringify(k).replace(/"/g, '&quot;')};render()">${esc(n)}</button>`).join('') + `</div>`;
+  h += `<div class="box"><div class="lbl">연간 받은 배당·분배금 (세후)${ownF !== '전체' ? ' · ' + esc(owns[ownF]) : ''}</div><div class="big">${won(net)}</div><div class="lbl">세전 ${won(gross)} · 세금 ${won(gross - net)}${prev ? ` · 전년 ${won(prev)} 대비 ${net >= prev ? '+' : ''}${won(net - prev)}` : ''}</div>`;
   const mon = Array.from({ length: 12 }, (_, i) => rows.filter(e => +e.date.slice(5, 7) === i + 1).reduce((s, e) => s + e.net, 0));
   const mx = Math.max(1, ...mon);
   h += `<div class="mbars">` + mon.map((v, i) => `<div>${v ? `<em>${v >= 10000 ? Math.round(v / 10000) + '만' : v.toLocaleString()}</em>` : ''}<i style="height:${v / mx * 85}%"></i><span>${i + 1}</span></div>`).join('') + `</div></div>`;
   if (!rows.length) return h + `<div class="empty">${divY}년 배당·분배금 내역이 없어요</div>`;
   const byN = {};
   rows.forEach(e => { byN[e.name] = byN[e.name] || { net: 0, n: 0 }; byN[e.name].net += e.net; byN[e.name].n++; });
+  const byO = {};
+  rows.forEach(e => { const k = ownName(e); byO[k] = (byO[k] || 0) + e.net; });
+  if (Object.keys(byO).length > 1) h += `<div class="box"><div class="lbl">계좌별 (세후)</div>` + Object.entries(byO).sort((a, b) => b[1] - a[1]).map(([n, v]) =>
+    `<div class="row" style="padding:7px 0;border-bottom:1px solid var(--line)"><span>${esc(n)}</span><b>${won(v)}</b></div>`).join('') + `</div>`;
   h += `<div class="box"><div class="lbl">종목별 (세후)</div>` + Object.entries(byN).sort((a, b) => b[1].net - a[1].net).map(([n, v]) =>
     `<div class="row" style="padding:7px 0;border-bottom:1px solid var(--line)"><span>${esc(n)} <span class="lbl">${v.n}회</span></span><b>${won(v.net)}</b></div>`).join('') + `</div>`;
   h += `<div class="acts"><button onclick="App.copy(divText())">복사</button><button class="kakao" onclick="App.shareKakao(divText())">톡으로 보내기</button></div>`;
-  h += rows.map(e => `<div class="item" onclick="openItem('${esc(e.key)}')"><div><div class="t">${esc(e.name)}${e.manual ? '<span class="manual">직접입력</span>' : ''}</div><div class="s">${e.date.slice(5).replace('-', '/')} 입금 · ${esc(e.broker)} · ${e.type}${e.guessed ? ' · 확인 필요' : ''}</div></div><div style="text-align:right"><div class="amt plus">${won(e.net)}</div><div class="s lbl">세전 ${won(e.gross)}</div></div></div>`).join('');
+  h += rows.map(e => `<div class="item" onclick="openItem('${esc(e.key)}')"><div><div class="t">${esc(e.name)}${e.manual ? '<span class="manual">직접입력</span>' : ''}</div><div class="s">${e.date.slice(5).replace('-', '/')} 입금 · ${e.type} → ${esc(ownName(e))}${e.guessed ? ' · 확인 필요' : ''}</div></div><div style="text-align:right"><div class="amt plus">${won(e.net)}</div><div class="s lbl" style="white-space:nowrap">세전 ${won(e.gross)}</div></div></div>`).join('');
   return h;
 }
 function divText() {
   const rows = divRows().slice().reverse();
   const net = rows.reduce((s, e) => s + e.net, 0), gross = rows.reduce((s, e) => s + e.gross, 0);
-  let t = `[${divY}년 배당·분배금]\n세후 합계 ${won(net)} (세전 ${won(gross)})\n\n`;
-  rows.forEach(e => { t += `${e.date.slice(5).replace('-', '/')} ${e.name} ${won(e.net)} (세전 ${won(e.gross)}, ${e.broker})\n`; });
+  let t = `[${divY}년 배당·분배금${ownF !== '전체' && rows[0] ? ' · ' + ownName(rows[0]) : ''}]\n세후 합계 ${won(net)} (세전 ${won(gross)})\n\n`;
+  rows.forEach(e => { t += `${e.date.slice(5).replace('-', '/')} ${e.name} ${won(e.net)} (세전 ${won(e.gross)}) → ${ownName(e)}\n`; });
   return t.trim();
 }
 
@@ -389,7 +406,7 @@ function openItem(k) {
     h += kv('일시', e.date) + kv('계좌', e.account) + kv('구분', e.type);
   } else {
     h += `<h3>${esc(e.name)}</h3><div class="big plus">${won(e.net)}</div>`;
-    h += kv('종목 전체 이름', e.fullName || '-') + kv('증권사', e.broker) + kv('구분', e.type) + kv('세전', won(e.gross)) + kv('세금', won(e.tax)) + kv('기준일', e.baseDate || '-') + kv('입금일', e.date);
+    h += kv('종목 전체 이름', e.fullName || '-') + kv('증권사', e.broker) + kv('받은 계좌', ownName(e) + (e.acct ? ' · ' + e.acct : '')) + kv('구분', e.type) + kv('세전', won(e.gross)) + kv('세금', won(e.tax)) + kv('기준일', e.baseDate || '-') + kv('입금일', e.date);
   }
   const r = e.manual ? null : raw.find(x => x.id === e.rid);
   if (r) h += `<div class="lbl" style="margin-top:14px">받은 원문</div><div class="raw">${esc(r.text)}</div>`;
@@ -401,7 +418,7 @@ function kv(a, b) { return `<div class="kv"><span>${a}</span><span>${esc(b)}</sp
 function itemText(e) {
   if (e.kind === 'card') return `[카드 ${e.cancel ? '취소' : '사용'}] ${cardName(e.card)}\n${e.date.slice(5).replace('-', '/')} ${e.merchant}\n${won(e.amount)} ${e.inst || ''}`.trim();
   if (e.kind === 'bank') return `[${e.account} ${e.dir === 'in' ? '입금' : '출금'}]\n${e.date.slice(5).replace('-', '/')} ${won(e.amount)}\n${e.memo || e.type}`;
-  return `[${e.type}] ${e.name}\n${e.date.slice(5).replace('-', '/')} 입금 ${won(e.net)} (세전 ${won(e.gross)})\n${e.broker}`;
+  return `[${e.type}] ${e.name}\n${e.date.slice(5).replace('-', '/')} 입금 ${won(e.net)} (세전 ${won(e.gross)})\n${ownName(e)} 계좌`;
 }
 function setCat(c) { P.cat[cur.merchant] = c; savePrefs(); openItem(cur.key); render(); }
 function hideItem() {
@@ -425,6 +442,8 @@ function openAdd(k) {
   } else if (addKind === 'div') {
     h += `<label>종목</label><input id="fName" type="text" placeholder="예: TIGER배당커버드콜액티브">`;
     h += `<label>증권사</label><select id="fBroker"><option>NH투자증권</option><option>삼성증권</option><option>기타</option></select>`;
+    const ol = [...new Set(E.filter(e => e.kind === 'div').map(ownName))];
+    h += `<label>받은 계좌 (누구)</label><input id="fOwn" type="text" list="ownList" placeholder="예: 본인 NH, 아내 삼성"><datalist id="ownList">${ol.map(o => `<option value="${esc(o)}">`).join('')}</datalist>`;
     h += `<label>구분</label><select id="fType"><option>분배금</option><option>배당금</option></select>`;
     h += `<label>세후 금액 (원)</label><input id="fAmt" type="number" inputmode="numeric" placeholder="0">`;
     h += `<label>세전 금액 (원, 모르면 비워두기)</label><input id="fGross" type="number" inputmode="numeric" placeholder="">`;
@@ -451,7 +470,7 @@ function saveAdd() {
     const u = $('#fUse').value; if (u) P.use['m|' + id] = u;
   } else if (addKind === 'div') {
     const g = Math.round(Number($('#fGross').value)) || amt;
-    m = { id, kind: 'div', broker: $('#fBroker').value, type: $('#fType').value, name: name || '(종목 미입력)', fullName: name, gross: g, net: amt, tax: g - amt, baseDate: null, date: d };
+    m = { id, kind: 'div', broker: $('#fBroker').value, type: $('#fType').value, name: name || '(종목 미입력)', fullName: name, gross: g, net: amt, tax: g - amt, baseDate: null, date: d, ownLabel: ($('#fOwn').value || '').trim() };
   } else {
     m = { id, kind: 'bank', bank: $('#fAcc').value, account: $('#fAcc').value, dir: addKind, amount: Math.abs(amt), memo: name, type: addKind === 'in' ? '입금' : '출금', date: d.replace('T', ' ') };
   }
@@ -478,6 +497,8 @@ function vSet() {
     <div class="r" style="display:block"><div>카톡 내역 붙여넣기<div class="lbl">카톡방에서 문자를 길게 눌러 복사 → 여기 붙여넣기 (여러 개 한 번에 가능)</div></div>
     <textarea id="paste" placeholder="여기에 붙여넣기" style="margin-top:8px"></textarea><button class="btn main" style="width:100%;margin-top:8px" onclick="pasteImport()">인식해서 저장</button></div></div>`;
   h += `<div class="set"><h4>카드 결제일 (결제월 기준 보기에 사용)</h4>` + Object.keys(BILL).map(i => `<div class="r"><div>${i}<div class="lbl">${P.payDay[i] ? (() => { const pr = period(i, shiftYm(ymNow(), 1)); return `예: ${ymLabel(shiftYm(ymNow(), 1))} 결제 = ${pr[0].slice(5).replace('-', '/')} ~ ${pr[1].slice(5).replace('-', '/')} 사용분`; })() : '결제일을 골라 주세요'}</div></div><select style="flex:none;width:96px;padding:9px;border:1px solid var(--line);border-radius:10px;font-size:15px" onchange="P.payDay['${i}']=+this.value||0;savePrefs();render()"><option value="">선택</option>${Object.keys(BILL[i]).map(d => `<option value="${d}" ${+P.payDay[i] === +d ? 'selected' : ''}>${d}일</option>`).join('')}</select></div>`).join('') + `<div class="lbl" style="padding:8px 0 12px">카드사 사정·휴일로 1~2일 달라질 수 있고, 실제 청구는 승인일이 아닌 매출 접수일 기준이라 기간 끝 무렵 사용분은 다음 달로 넘어갈 수 있음</div></div>`;
+  const ownAll = {}; E.filter(e => e.kind === 'div' && !e.ownLabel).forEach(e => { ownAll[ownKey(e)] = e; });
+  if (Object.keys(ownAll).length) h += `<div class="set"><h4>배당 받는 계좌 별명</h4>` + Object.entries(ownAll).map(([k, e]) => `<div class="r" style="display:block"><div class="lbl">${esc(e.broker)} · ${esc(e.owner || '이름 미확인')} · ${esc(e.acct || '계좌 미확인')}</div><input type="text" value="${esc(P.owners[k] || '')}" placeholder="별명 (예: 본인 NH, 아내 연금)" style="margin-top:6px" onchange="P.owners[${JSON.stringify(k).replace(/"/g, '&quot;')}]=this.value.trim();savePrefs()"></div>`).join('') + `</div>`;
   const allCards = cardList(true);
   h += `<div class="set"><h4>카드 (별명·합계 포함·용도 체크·숨기기)</h4>` + (allCards.length ? allCards.map(c => {
     const x = P.cards[c], k = esc(c).replace(/'/g, "\\'");

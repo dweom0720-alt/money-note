@@ -160,9 +160,14 @@
       date = d ? mkDate(+d[1], +d[2], null, null, ts) : mkDate(new Date(ts).getMonth() + 1, new Date(ts).getDate(), null, null, ts);
     }
     var base = (t.match(/기준\s*일\s*[:：]?\s*([^\n]+)/) || [])[1];
+    // 누구 계좌로 들어왔는지: '2090***7 홍*동 님 계좌로' / '홍*동 고객님' / '계좌번호 : 7000****-01'
+    var acct = '', owner = '', mo;
+    if ((mo = t.match(/([\d*][\d*\-]{5,})\s+([가-힣A-Za-z*]{2,6})\s*(?:님|고객님|회원님)\s*(?:의\s*)?계좌/))) { acct = mo[1]; owner = mo[2]; }
+    if (!acct && (mo = t.match(/계좌\s*(?:번호)?\s*[:：]?\s*([\d*][\d*\-]{5,})/))) acct = mo[1];
+    if (!owner && (mo = t.match(/([가-힣A-Za-z]*\*[가-힣A-Za-z*]*|[가-힣]{2,4})\s*(?:님|고객님|회원님)(?![가-힣])/))) owner = mo[1];
     return { kind: 'div', broker: broker, type: type, name: nm ? shortName(nm[1]) : '(종목 미확인)',
       fullName: nm ? nm[1].trim() : '', gross: gross, net: net, tax: tax == null ? gross - net : tax,
-      baseDate: base ? ymd(base) : null, date: date.slice(0, 10), guessed: !nm };
+      baseDate: base ? ymd(base) : null, owner: owner, acct: acct, date: date.slice(0, 10), guessed: !nm };
   }
 
   function parse(rec) {

@@ -25,6 +25,7 @@ x = r('nhOut'); assert.deepStrictEqual([x.bank,x.account,x.dir,x.amount,x.memo,x
 x = r('nhIn'); assert.deepStrictEqual([x.dir,x.amount,x.memo,x.date],['in',100000,'삼성증권','2026-12-04 11:06']);
 x = r('nhDiv'); assert.deepStrictEqual([x.kind,x.broker,x.type,x.name,x.gross,x.net,x.tax,x.date,x.baseDate,x.guessed],
  ['div','NH투자증권','분배금','TIGER배당커버드콜액티브',1509300,1435000,74300,'2026-11-03','2026-10-30',false]);
+assert.deepStrictEqual([x.owner,x.acct],['홍*동','1111111***1']);
 // 취소
 x = P.parse({ text: '삼성1234취소 홍*동\n222,000원 일시불\n12/09 16:00 아이큐안경\n누적3,797,457원', ts: TS });
 assert.strictEqual(x.amount, -222000); assert.strictEqual(x.cancel, true);
@@ -43,6 +44,7 @@ assert.ok(parts.every(p => P.parse({ text: p, ts: TS })));
 // 삼성증권: 상품명이 종목명
 x = P.parse({ text: '[삼성증권] 배당금 입금 안내\n홍*동 고객님\n계좌번호 : 7000****-01\n상품명 : KODEX 미국배당다우존스\n입금일 : 2026.12.02\n배당금액 : 52,300원\n세후금액 : 44,250원', ts: TS });
 assert.deepStrictEqual([x.broker,x.type,x.name,x.net,x.gross,x.date],['삼성증권','배당금','KODEX 미국배당다우존스',44250,52300,'2026-12-02']);
+assert.deepStrictEqual([x.owner,x.acct],['홍*동','7000****-01']);
 x = P.parse({ text: '[삼성증권] 분배금 입금\n상품명: 삼성KODEX200TR증권상장지수투자신탁[주식]\n입금액 10,000원', ts: TS });
 assert.strictEqual(x.name, 'KODEX200TR증권상장지수투자신탁[주식]'.replace(/증권상장지수.*$/,''));
 // 카톡 대화 내보내기 파일
