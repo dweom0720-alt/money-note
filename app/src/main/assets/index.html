@@ -352,10 +352,16 @@ function bankText() {
 // ───────── 배당·분배금 ─────────
 // 받은 계좌(누구 계좌) — 별명은 설정에서
 let ownF = '전체';
-function ownKey(e) { return e.ownLabel ? 'm:' + e.ownLabel : [e.broker, e.owner || '', e.acct || ''].join('|'); }
+function ownKey(e) {
+  if (e.ownLabel) {  // 직접 입력: 기존 계좌 이름을 골랐으면 그 계좌로 합침
+    const m = E.find(x => x.kind === 'div' && !x.ownLabel && ownName(x) === e.ownLabel);
+    return m ? ownKey(m) : 'm:' + e.ownLabel;
+  }
+  return [e.broker, e.owner || '', e.acct || ''].join('|');
+}
 function ownName(e) {
-  const k = ownKey(e); if (P.owners[k]) return P.owners[k];
   if (e.ownLabel) return e.ownLabel;
+  const k = ownKey(e); if (P.owners[k]) return P.owners[k];
   if (!e.owner && !e.acct) return e.broker + ' (계좌 미확인)';
   return (e.owner || '') + ' ' + e.broker.replace('증권', '') + (e.acct ? ' ' + e.acct.slice(-5) : '');
 }
@@ -374,7 +380,9 @@ function vDiv() {
   const mon = Array.from({ length: 12 }, (_, i) => rows.filter(e => +e.date.slice(5, 7) === i + 1).reduce((s, e) => s + e.net, 0));
   const mx = Math.max(1, ...mon);
   h += `<div class="lbl" style="margin-top:10px">막대를 누르면 그 달 지급내역</div><div class="mbars">` + mon.map((v, i) => `<div onclick="openDivMonth(${i + 1})">${v ? `<em>${v >= 10000 ? Math.round(v / 10000) + '만' : v.toLocaleString()}</em>` : ''}<i style="height:${v / mx * 85}%"></i><span>${i + 1}</span></div>`).join('') + `</div></div>`;
-  if (!rows.length) return h + `<div class="empty">${divY}년 배당·분배금 내역이 없어요</div>`;
+  const addBtn = `<div class="acts"><button class="btn main" onclick="openAdd('div')">＋ 배당·분배금 직접 입력</button>${bad.length ? `<button onclick="showBad()">인식 못 한 알림 ${bad.length}건</button>` : ''}</div>`;
+  if (!rows.length) return h + addBtn + `<div class="empty">${divY}년 배당·분배금 내역이 없어요</div>`;
+  h += addBtn;
   const multi = new Set(rows.map(ownKey)).size > 1, byN = {};
   rows.forEach(e => {
     const k = e.name + (multi ? '\u0001' + ownKey(e) : '');
@@ -500,6 +508,7 @@ function openAdd(k) {
     h += `<label>구분</label><select id="fType"><option>분배금</option><option>배당금</option></select>`;
     h += `<label>세후 금액 (원)</label><input id="fAmt" type="number" inputmode="numeric" placeholder="0">`;
     h += `<label>세전 금액 (원, 모르면 비워두기)</label><input id="fGross" type="number" inputmode="numeric" placeholder="">`;
+    h += `<label>기준일 (모르면 비워두기)</label><input id="fBase" type="date">`;
   } else {
     const ac = acctList(); if (!ac.length) ac.push('농협', '토스뱅크');
     h += `<label>계좌</label><select id="fAcc">` + ac.map(a => `<option>${esc(a)}</option>`).join('') + `</select>`;
@@ -523,7 +532,7 @@ function saveAdd() {
     const u = $('#fUse').value; if (u) P.use['m|' + id] = u;
   } else if (addKind === 'div') {
     const g = Math.round(Number($('#fGross').value)) || amt;
-    m = { id, kind: 'div', broker: $('#fBroker').value, type: $('#fType').value, name: name || '(종목 미입력)', fullName: name, gross: g, net: amt, tax: g - amt, baseDate: null, date: d, ownLabel: ($('#fOwn').value || '').trim() };
+    m = { id, kind: 'div', broker: $('#fBroker').value, type: $('#fType').value, name: name || '(종목 미입력)', fullName: name, gross: g, net: amt, tax: g - amt, baseDate: $('#fBase').value || null, date: d, ownLabel: ($('#fOwn').value || '').trim() };
   } else {
     m = { id, kind: 'bank', bank: $('#fAcc').value, account: $('#fAcc').value, dir: addKind, amount: Math.abs(amt), memo: name, type: addKind === 'in' ? '입금' : '출금', date: d.replace('T', ' ') };
   }
