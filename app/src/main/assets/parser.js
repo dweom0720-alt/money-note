@@ -146,7 +146,17 @@
   }
   function parseDividend(text, ts) {
     var t = String(text);
-    if (!/(배당|분배)/.test(t) || !AMT.test(t)) return null;
+    // 종목명에 '배당'이 들어간 경우(예: TIGER배당커버드콜액티브)를 빼고 판단하기 위해 종목명 줄·ETF 이름을 지운 본문
+    var body = t.replace(/(종목|상품|펀드)\s*명?\s*[:：][^\n]*/g, '')
+      .replace(new RegExp('(' + BRANDS.join('|') + ')[^\\s,]*', 'g'), '')
+      .replace(/[가-힣A-Za-z0-9]*상장지수[^\s]*/g, '');
+    // 반드시 '배당금'·'분배금'이라는 말이 있어야 배당으로 봄
+    if (!/배당금|분배금|배당\s*(입금|지급)|분배\s*(입금|지급)/.test(body) || !AMT.test(t)) {
+      if (/체결|매수|매도|주문/.test(t) && /증권|나무|mPOP/.test(t)) return { kind: 'skip', why: '매매체결' };
+      return null;
+    }
+    // 매수·매도 체결 안내는 배당 아님
+    if (/체결|매수|매도|주문/.test(body)) return { kind: 'skip', why: '매매체결' };
     // 지급 '예정'·'예상' 안내는 실제 입금이 아니므로 제외 (입금 안내만 집계)
     if (/예정|예상|공시/.test(t) && !/입금\s*안내|입금(되었|됐|완료)|지급\s*완료/.test(t)) return null;
     var broker = /NH투자|나무/.test(t) ? 'NH투자증권' : /삼성증권|mPOP|엠팝/.test(t) ? '삼성증권' :

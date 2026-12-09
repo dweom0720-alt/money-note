@@ -34,8 +34,13 @@ public class MoneyListener extends NotificationListenerService {
     // 법인카드는 모으지 않음 (사용자 요청)
     static final Pattern CORP = Pattern.compile("(^|\\n)\\s*(삼성\\s*법인|현대\\s*\\S*법인)");
 
+    static final Pattern TRADE = Pattern.compile("체결|매수|매도|주문");
+
     static boolean isFinancial(String t) {
-        return t != null && AMT.matcher(t).find() && FIN.matcher(t).find() && !CORP.matcher(t).find();
+        if (t == null || !AMT.matcher(t).find() || !FIN.matcher(t).find() || CORP.matcher(t).find()) return false;
+        // 증권사 매수·매도 체결 안내는 저장하지 않음 (배당금·분배금 안내만)
+        if (TRADE.matcher(t).find() && !t.contains("배당금") && !t.contains("분배금")) return false;
+        return true;
     }
 
     @Override

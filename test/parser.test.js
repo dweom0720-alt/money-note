@@ -54,6 +54,14 @@ for (const l of ['종목명 : 472150', '종목명 : A472150', '종목코드 : 47
 }
 x = P.parse({ text: nhBase('종목명 : 999990'), ts: TS }); assert.strictEqual(x.name, '종목코드 999990');
 x = P.parse({ text: nhBase('종목명 : KODEX 미국배당다우존스'), ts: TS }); assert.strictEqual(x.name, 'KODEX 미국배당다우존스');
+// 매수 체결 안내는 배당이 아님 (종목명에 '배당'이 있어도)
+for (const tx of [
+  '[NH투자증권] 체결안내\n홍*동님\nTIGER배당커버드콜액티브\n매수 1주 13,695원 체결\n2026.01.02',
+  '[NH투자증권]\n주식 매수체결\n종목명 : TIGER배당커버드콜액티브\n체결수량 : 1주\n체결금액 : 13,695원',
+  '[NH투자증권] 미래에셋TIGER배당커버드콜액티브증권상장지수투자신탁(주식) 매수 체결 13,695원',
+]) { x = P.parse({ text: tx, ts: TS }); assert.ok(!x || x.kind === 'skip', tx); }
+// 배당금·분배금이라는 말이 없으면 배당 아님
+assert.ok(!P.parse({ text: '[NH투자증권] TIGER배당커버드콜액티브 13,695원', ts: TS }));
 // 분배금 지급 예정 안내는 제외
 assert.strictEqual(P.parse({ text: '[NH투자증권] 분배금 지급 예정 안내\n종목명 : TIGER배당커버드콜액티브\n지급예정일 : 2026.12.03\n예상 분배금 : 1,400,000원', ts: TS }), null);
 // 카톡 대화 내보내기 파일
