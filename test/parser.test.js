@@ -40,6 +40,11 @@ const blob = Object.values(S).join('\n\n');
 const parts = P.split(blob);
 assert.strictEqual(parts.length, 9, 'split=' + parts.length + '\n' + parts.join('\n-----\n'));
 assert.ok(parts.every(p => P.parse({ text: p, ts: TS })));
+// 삼성증권: 상품명이 종목명
+x = P.parse({ text: '[삼성증권] 배당금 입금 안내\n홍*동 고객님\n계좌번호 : 7000****-01\n상품명 : KODEX 미국배당다우존스\n입금일 : 2026.12.02\n배당금액 : 52,300원\n세후금액 : 44,250원', ts: TS });
+assert.deepStrictEqual([x.broker,x.type,x.name,x.net,x.gross,x.date],['삼성증권','배당금','KODEX 미국배당다우존스',44250,52300,'2026-12-02']);
+x = P.parse({ text: '[삼성증권] 분배금 입금\n상품명: 삼성KODEX200TR증권상장지수투자신탁[주식]\n입금액 10,000원', ts: TS });
+assert.strictEqual(x.name, 'KODEX200TR증권상장지수투자신탁[주식]'.replace(/증권상장지수.*$/,''));
 // 카톡 대화 내보내기 파일
 const exp = `삼성카드 님과 카카오톡 대화
 저장한 날짜 : 2027-01-03 10:00:00

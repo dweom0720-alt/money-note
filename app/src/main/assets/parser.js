@@ -146,7 +146,7 @@
     var broker = /NH투자|나무/.test(t) ? 'NH투자증권' : /삼성증권|mPOP|엠팝/.test(t) ? '삼성증권' :
       ((t.match(/\[([^\]]*증권)\]/) || [])[1] || '증권사');
     var type = /분배/.test(t) ? '분배금' : '배당금';
-    var nm = t.match(/종목\s*명?\s*[:：]\s*([^\n]+)/) || t.match(/종목\s*[:：]?\s*([^\n]+)/);
+    var nm = t.match(/(?:종목|상품|펀드)\s*명?\s*[:：]\s*([^\n]+)/) || t.match(/(?:종목|상품)\s*명\s*([^\n:：]+)/) || t.match(/종목\s*[:：]?\s*([^\n]+)/);
     var gross = field(t, ['세전금액', '세전', '배당금액', '분배금액', '지급금액']);
     var net = field(t, ['세후금액', '세후', '실지급액', '입금액', '입금금액']);
     var tax = field(t, ['세금합계', '세금', '원천징수']);
@@ -162,7 +162,7 @@
     var base = (t.match(/기준\s*일\s*[:：]?\s*([^\n]+)/) || [])[1];
     return { kind: 'div', broker: broker, type: type, name: nm ? shortName(nm[1]) : '(종목 미확인)',
       fullName: nm ? nm[1].trim() : '', gross: gross, net: net, tax: tax == null ? gross - net : tax,
-      baseDate: base ? ymd(base) : null, date: date.slice(0, 10), guessed: !(nm && /세후/.test(t)) };
+      baseDate: base ? ymd(base) : null, date: date.slice(0, 10), guessed: !nm };
   }
 
   function parse(rec) {
