@@ -47,6 +47,8 @@ assert.deepStrictEqual([x.broker,x.type,x.name,x.net,x.gross,x.date],['삼성증
 assert.deepStrictEqual([x.owner,x.acct],['홍*동','7000****-01']);
 x = P.parse({ text: '[삼성증권] 분배금 입금\n상품명: 삼성KODEX200TR증권상장지수투자신탁[주식]\n입금액 10,000원', ts: TS });
 assert.strictEqual(x.name, 'KODEX200TR증권상장지수투자신탁[주식]'.replace(/증권상장지수.*$/,''));
+// 분배금 지급 예정 안내는 제외
+assert.strictEqual(P.parse({ text: '[NH투자증권] 분배금 지급 예정 안내\n종목명 : TIGER배당커버드콜액티브\n지급예정일 : 2026.12.03\n예상 분배금 : 1,400,000원', ts: TS }), null);
 // 카톡 대화 내보내기 파일
 const exp = `삼성카드 님과 카카오톡 대화
 저장한 날짜 : 2027-01-03 10:00:00

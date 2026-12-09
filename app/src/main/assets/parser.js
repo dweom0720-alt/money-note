@@ -142,7 +142,8 @@
   function parseDividend(text, ts) {
     var t = String(text);
     if (!/(배당|분배)/.test(t) || !AMT.test(t)) return null;
-    if (/(배당|분배)[^\n]*(예정|예상|확정\s*공시)/.test(t) && !/입금/.test(t)) return null;
+    // 지급 '예정'·'예상' 안내는 실제 입금이 아니므로 제외 (입금 안내만 집계)
+    if (/예정|예상|공시/.test(t) && !/입금\s*안내|입금(되었|됐|완료)|지급\s*완료/.test(t)) return null;
     var broker = /NH투자|나무/.test(t) ? 'NH투자증권' : /삼성증권|mPOP|엠팝/.test(t) ? '삼성증권' :
       ((t.match(/\[([^\]]*증권)\]/) || [])[1] || '증권사');
     var type = /분배/.test(t) ? '분배금' : '배당금';
@@ -155,6 +156,7 @@
     if (gross == null) gross = net + (tax || 0);
     var pay = (t.match(/(입금|지급)\s*일\s*[:：]?\s*([^\n]+)/) || [])[2];
     var date = pay ? ymd(pay) : null;
+    var dateGuessed = !date;
     if (!date) {
       var d = t.match(DT) || t.match(/(\d{1,2})\/(\d{1,2})/);
       date = d ? mkDate(+d[1], +d[2], null, null, ts) : mkDate(new Date(ts).getMonth() + 1, new Date(ts).getDate(), null, null, ts);
@@ -167,7 +169,7 @@
     if (!owner && (mo = t.match(/([가-힣A-Za-z]*\*[가-힣A-Za-z*]*|[가-힣]{2,4})\s*(?:님|고객님|회원님)(?![가-힣])/))) owner = mo[1];
     return { kind: 'div', broker: broker, type: type, name: nm ? shortName(nm[1]) : '(종목 미확인)',
       fullName: nm ? nm[1].trim() : '', gross: gross, net: net, tax: tax == null ? gross - net : tax,
-      baseDate: base ? ymd(base) : null, owner: owner, acct: acct, date: date.slice(0, 10), guessed: !nm };
+      baseDate: base ? ymd(base) : null, owner: owner, acct: acct, dateGuessed: dateGuessed, date: date.slice(0, 10), guessed: !nm };
   }
 
   function parse(rec) {
