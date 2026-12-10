@@ -63,6 +63,11 @@ const nhv = [
   ['농협은행 입금 7,000원 12.08 08:30 111-11-****11 이자 잔액1,000원', 'in', 7000, '이자'],
 ];
 for (const [tx, dir, amt, memo] of nhv) { x = P.parse({ text: tx, ts: TS }); assert.ok(x && x.kind === 'bank', tx); assert.deepStrictEqual([x.dir, x.amount, x.memo], [dir, amt, memo], tx); }
+// 실제 농협 문자 형식 (숫자·이름 바꿈)
+x = P.parse({ text: '농협 입금200,000원\n11/30 11:27 111-12-****11 삼성화재지방 잔액1,000,000원', ts: TS });
+assert.deepStrictEqual([x.dir, x.amount, x.memo, x.account, x.date], ['in', 200000, '삼성화재지방', '농협 **11', '2026-11-30 11:27']);
+x = P.parse({ text: '농협 출금2,000,000원\n11/27 13:53 222-12-****22 홍길동 잔액1,000,000원', ts: TS });
+assert.deepStrictEqual([x.dir, x.amount, x.memo, x.account], ['out', 2000000, '홍길동', '농협 **22']);
 // 매수 체결 안내는 배당이 아님 (종목명에 '배당'이 있어도)
 for (const tx of [
   '[NH투자증권] 체결안내\n홍*동님\nTIGER배당커버드콜액티브\n매수 1주 13,695원 체결\n2026.01.02',

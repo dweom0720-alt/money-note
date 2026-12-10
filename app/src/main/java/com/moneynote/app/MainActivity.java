@@ -157,22 +157,60 @@ public class MainActivity extends Activity {
 
     /** 문자함에서 금융 문자 가져오기 (과거 내역용) */
     private int importSms(int days) {
-        int added = 0;
+        int added = 0, seen = 0, fin = 0;
         long from = System.currentTimeMillis() - days * 86400000L;
+        // 1) 짧은 문자(SMS)
         try (Cursor c = getContentResolver().query(Uri.parse("content://sms/inbox"),
                 new String[]{"address", "body", "date"}, "date >= ?",
                 new String[]{String.valueOf(from)}, "date ASC")) {
-            if (c == null) return 0;
-            while (c.moveToNext()) {
+            if (c != null) while (c.moveToNext()) {
+                seen++;
                 String body = c.getString(1);
-                if (MoneyListener.isFinancial(body)
-                        && Store.add(this, "sms", c.getString(0), body, c.getLong(2))) added++;
+                if (MoneyListener.isFinancial(body)) {
+                    fin++;
+                    if (Store.add(this, "sms", c.getString(0), body, c.getLong(2))) added++;
+                }
             }
         } catch (Exception e) {
             toast("문자함을 읽지 못했어요");
         }
+        // 2) 긴 문자(LMS·MMS): 은행 알림은 길어서 대부분 여기에 저장됨
+        try {
+            java.util.HashMap<Long, Long> dates = new java.util.HashMap<>();
+            try (Cursor c = getContentResolver().query(Uri.parse("content://mms/inbox"),
+                    new String[]{"_id", "date"}, "date >= ?",
+                    new String[]{String.valueOf(from / 1000)}, null)) {
+                if (c != null) while (c.moveToNext()) dates.put(c.getLong(0), c.getLong(1) * 1000L);
+            }
+            if (!dates.isEmpty()) {
+                try (Cursor c = getContentResolver().query(Uri.parse("content://mms/part"),
+                        new String[]{"_id", "mid", "ct", "text", "_data"}, "ct = 'text/plain'", null, null)) {
+                    if (c != null) while (c.moveToNext()) {
+                        Long d = dates.get(c.getLong(1));
+                        if (d == null) continue;
+                        seen++;
+                        String body = c.getString(3);
+                        if ((body == null || body.isEmpty()) && c.getString(4) != null) {
+                            try (InputStream in = getContentResolver().openInputStream(
+                                    Uri.parse("content://mms/part/" + c.getLong(0)))) {
+                                body = new String(readAll(in), StandardCharsets.UTF_8);
+                            } catch (Exception ignored) {}
+                        }
+                        if (MoneyListener.isFinancial(body)) {
+                            fin++;
+                            if (Store.add(this, "sms", "문자", body, d)) added++;
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            toast("긴 문자(MMS)를 읽지 못했어요");
+        }
+        lastScan = "문자 " + seen + "건 확인 · 금융 문자 " + fin + "건 · 새로 저장 " + added + "건";
         return added;
     }
+
+    private String lastScan = "";
 
     @Override
     public void onRequestPermissionsResult(int code, String[] p, int[] r) {
@@ -229,6 +267,8 @@ public class MainActivity extends Activity {
                 Store.remove(MainActivity.this, s);
             } catch (Exception ignored) {}
         }
+
+        @JavascriptInterface public String lastScan() { return lastScan; }
 
         @JavascriptInterface public String diagLog() { return Store.diagLog(MainActivity.this); }
 

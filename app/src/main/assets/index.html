@@ -103,7 +103,7 @@ if (!window.App) {
     getRaw: () => JSON.stringify(mem.raw), addRaw: (t, ts) => { mem.raw.push({ id: String(Math.random()), src: 'paste', text: t, ts }); return true; },
     removeRaw: j => { const s = JSON.parse(j); mem.raw = mem.raw.filter(r => !s.includes(r.id)); }, clearAll: () => { mem.raw = []; },
     getPrefs: () => mem.prefs, setPrefs: s => { mem.prefs = s; }, listenerOn: () => false, openListenerSettings() {}, openAppSettings() {},
-    importSms: () => 0, lastCaptured: () => 0, diagLog: () => '[]', takePending: () => '', pickFile() {},
+    importSms: () => 0, lastScan: () => '', lastCaptured: () => 0, diagLog: () => '[]', takePending: () => '', pickFile() {},
     addMany: j => { let ok = 0; JSON.parse(j).forEach(x => { mem.raw.push({ id: String(Math.random()), src: x.src, text: x.text, ts: x.ts }); ok++; }); return JSON.stringify({ ok, dup: 0 }); }, copy: t => console.log('COPY\n' + t), shareKakao: t => console.log('KAKAO\n' + t), share() {}, saveCsv: () => true, toast: m => console.log(m)
   };
 }
@@ -604,7 +604,7 @@ function smsImport() {
   const n = App.importSms(365);
   if (n >= 0) onSmsImported(n);
 }
-window.onSmsImported = n => { load(); render(); App.toast(`문자 ${n}건을 새로 가져왔어요`); };
+window.onSmsImported = n => { load(); render(); const m = App.lastScan ? App.lastScan() : ''; App.toast(m || `문자 ${n}건을 새로 가져왔어요`); if (m) openSheet(`<h3>문자함 가져오기 결과</h3><div class="raw">${esc(m)}</div><div class="lbl" style="line-height:1.5">'금융 문자 0건'이면 농협 문자가 휴대폰 문자함에 없거나 다른 앱(예: 채팅+, 다른 문자 앱)에 저장된 경우예요. 이 결과를 Claude에게 알려주세요.</div><div class="acts"><button onclick="closeSheet()">닫기</button></div>`); };
 function pasteImport() {
   const t = $('#paste').value;
   if (!t.trim()) return;
