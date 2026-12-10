@@ -54,6 +54,15 @@ for (const l of ['종목명 : 472150', '종목명 : A472150', '종목코드 : 47
 }
 x = P.parse({ text: nhBase('종목명 : 999990'), ts: TS }); assert.strictEqual(x.name, '종목코드 999990');
 x = P.parse({ text: nhBase('종목명 : KODEX 미국배당다우존스'), ts: TS }); assert.strictEqual(x.name, 'KODEX 미국배당다우존스');
+// 농협 문자 여러 형식
+const nhv = [
+  ['[Web발신]\n농협 입금100,000원\n12/04 11:06 111-11-****11 삼성증권 잔액1,000원', 'in', 100000, '삼성증권'],
+  ['[Web발신]\nNH농협 출금 30,000원\n12/05 09:10 111-11-****11 홍길동 잔액1,000원', 'out', 30000, '홍길동'],
+  ['[NH농협은행] 12/06 10:00 111-11-****11 이체출금 25,000원 김철수 잔액 1,000원', 'out', 25000, '김철수'],
+  ['농협 12/07 20:08 111-11-****11 50,000원 입금 홍길동 잔액1,000원', 'in', 50000, '홍길동'],
+  ['농협은행 입금 7,000원 12.08 08:30 111-11-****11 이자 잔액1,000원', 'in', 7000, '이자'],
+];
+for (const [tx, dir, amt, memo] of nhv) { x = P.parse({ text: tx, ts: TS }); assert.ok(x && x.kind === 'bank', tx); assert.deepStrictEqual([x.dir, x.amount, x.memo], [dir, amt, memo], tx); }
 // 매수 체결 안내는 배당이 아님 (종목명에 '배당'이 있어도)
 for (const tx of [
   '[NH투자증권] 체결안내\n홍*동님\nTIGER배당커버드콜액티브\n매수 1주 13,695원 체결\n2026.01.02',

@@ -100,22 +100,30 @@
 
   function parseNH(text, ts) {
     var t = String(text).replace(/\s+/g, ' ').trim();
-    if (!/^\[?(Web발신\]\s*)?농협/.test(t)) return null;
-    var m = t.match(/((?:[가-힣A-Za-z]*)(입금|출금|이체|지급|인출|송금))\s*([\d,]+)\s*원/);
-    if (!m) return null;
-    var dir = m[2] === '입금' ? 'in' : 'out';
-    var d = t.match(DT); if (!d) return null;
+    // '농협 …', '[Web발신] 농협…', 'NH농협 …', '[NH농협은행] …', '농협은행 …' 모두 인정
+    var h = t.replace(/^(\[(Web발신|국외발신|국제발신)\]\s*)+/, '');
+    if (!/^\[?\s*(NH)?\s*농협(은행)?/.test(h) && !(/농협/.test(t) && /\d{3}-\d{2,4}-[\d*]+/.test(t))) return null;
+    var KW = '(입금|출금|이체|지급|인출|송금|대체)';
+    var m = t.match(new RegExp('((?:[가-힣A-Za-z]*)' + KW + ')\\s*([\\d,]+)\\s*원'));
+    var amt, kw, kwFull, after;
+    if (m) { kwFull = m[1]; kw = m[2]; amt = m[3]; after = t.slice(m.index + m[0].length); }
+    else {
+      var m2 = t.match(new RegExp('([\\d,]+)\\s*원\\s*((?:[가-힣A-Za-z]*)' + KW + ')'));
+      if (!m2) return null;
+      amt = m2[1]; kwFull = m2[2]; kw = m2[3]; after = t.slice(m2.index + m2[0].length); m = m2;
+    }
+    var dir = kw === '입금' ? 'in' : 'out';
+    var d = t.match(DT) || t.match(/(\d{1,2})[.\-](\d{1,2})\s+(\d{1,2}):(\d{2})/); if (!d) return null;
     var acc = (t.match(/\d{3}-\d{2,4}-[\d*]+/) || [''])[0];
     var accTail = acc ? acc.replace(/[^\d]/g, '').slice(-2) : '';
     var memo = '';
-    var p = t.slice(m.index + m[0].length).match(/^\s*\(([^)]+)\)/);
+    var p = after.match(/^\s*\(([^)]+)\)/);
     if (p) memo = p[1];
     else if (acc) {
-      var after = t.slice(t.indexOf(acc) + acc.length).replace(/잔액.*$/, '').trim();
-      memo = after;
+      memo = t.slice(t.indexOf(acc) + acc.length).replace(/잔액.*$/, '').replace(m[0], '').trim();
     }
     return { kind: 'bank', bank: '농협', account: '농협' + (accTail ? ' **' + accTail : ''), dir: dir,
-      amount: num(m[3]), memo: memo, type: m[1],
+      amount: num(amt), memo: memo, type: kwFull,
       date: mkDate(+d[1], +d[2], +d[3], +d[4], ts) };
   }
 

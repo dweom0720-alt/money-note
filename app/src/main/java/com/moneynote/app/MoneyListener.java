@@ -29,7 +29,8 @@ public class MoneyListener extends NotificationListenerService {
     static final Pattern AMT = Pattern.compile("[\\d,]+\\s*원");
     static final Pattern FIN = Pattern.compile(
             "(^|\\n|\\s)(삼성\\s*(법인|체크|가족)?\\s*\\d{4}|현대(카드)?\\s*\\S*\\s*(승인|취소))"
-            + "|토스뱅크|^\\s*(\\[Web발신\\]\\s*)?농협|NH투자증권|삼성증권|분배금|배당금");
+            + "|토스뱅크|농협[\\s\\S]{0,80}(입금|출금|이체|지급|인출|송금|대체)|(입금|출금|이체)[\\s\\S]{0,80}농협"
+            + "|NH투자증권|삼성증권|분배금|배당금");
 
     // 법인카드는 모으지 않음 (사용자 요청)
     static final Pattern CORP = Pattern.compile("(^|\\n)\\s*(삼성\\s*법인|현대\\s*\\S*법인)");

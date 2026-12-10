@@ -121,7 +121,7 @@ const RULES = [
 ];
 
 let P = {}, raw = [], E = [], bad = [];
-let tab = 'card', ym = ymNow(), bym = ymNow(), cardF = '전체', bankF = '전체', useF = '', divY = new Date().getFullYear();
+let tab = 'card', ym = ymNow(), bym = ymNow(), dirF = '전체', cardF = '전체', bankF = '전체', useF = '', divY = new Date().getFullYear();
 // 용도 체크 (병원·약국·택시·기타)
 const USES = ['병원', '약국', '택시', '기타'];
 const USE_AUTO = [['병원', /병원|의원|치과|한의원|안과|클리닉|메디컬|의료원/], ['약국', /약국|팜$|파마시/], ['택시', /택시|카카오T|카카오모빌리티|티머니|우티|UT\b|타다/i]];
@@ -139,6 +139,7 @@ function acctList(all) {
   Object.keys(P.accts).forEach(a => s.add(a));
   return [...s].filter(a => all || !(P.accts[a] && P.accts[a].hide)).sort();
 }
+function acctName(a) { return (P.accts[a] && P.accts[a].nick) || a; }
 function acctHidden(a) { return !!(P.accts[a] && P.accts[a].hide); }
 function ds(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 // 결제월(ym)에 청구되는 이용기간 [시작, 끝] (YYYY-MM-DD)
@@ -326,27 +327,30 @@ function cardText() {
 }
 
 // ───────── 입출금 ─────────
-function bankRows() { return E.filter(e => e.kind === 'bank' && !acctHidden(e.account) && e.date.startsWith(bym) && (bankF === '전체' || e.account === bankF)); }
+function bankRows() { return E.filter(e => e.kind === 'bank' && !acctHidden(e.account) && e.date.startsWith(bym) && (dirF === '전체' || e.dir === (dirF === '입금' ? 'in' : 'out')) && (bankF === '전체' || e.account === bankF)); }
 function vBank() {
   const accs = acctList();
   if (bankF !== '전체' && !accs.includes(bankF)) bankF = '전체';
   const rows = bankRows();
-  const inn = rows.filter(e => e.dir === 'in').reduce((s, e) => s + e.amount, 0);
-  const out = rows.filter(e => e.dir === 'out').reduce((s, e) => s + e.amount, 0);
+  const d0 = dirF; dirF = '전체'; const all = bankRows(); dirF = d0;
+  const inn = all.filter(e => e.dir === 'in').reduce((s, e) => s + e.amount, 0);
+  const out = all.filter(e => e.dir === 'out').reduce((s, e) => s + e.amount, 0);
   let h = listenerWarn() + `<div class="month"><button onclick="bym=shiftYm(bym,-1);render()">‹</button><b>${ymLabel(bym)}</b><button onclick="bym=shiftYm(bym,1);render()">›</button></div>`;
-  h += `<div class="chips">` + ['전체', ...accs].map(c => `<button class="${c === bankF ? 'on' : ''}" onclick="bankF='${esc(c)}';render()">${esc(c)}</button>`).join('') + `</div>`;
-  h += `<div class="box"><div class="row"><div><div class="lbl">입금</div><div class="big plus" style="font-size:21px">${won(inn)}</div></div><div style="text-align:right"><div class="lbl">출금</div><div class="big minus" style="font-size:21px">${won(out)}</div></div></div><div class="lbl" style="margin-top:6px">차이 ${won(inn - out)} · ${rows.length}건</div></div>`;
-  if (!rows.length) return h + `<div class="empty">이 달의 입출금 내역이 없어요</div>`;
+  h += `<div class="chips">` + ['전체', ...accs].map(c => `<button class="${c === bankF ? 'on' : ''}" onclick="bankF=${JSON.stringify(c).replace(/"/g, '&quot;')};render()">${esc(c === '전체' ? '전체 계좌' : acctName(c))}</button>`).join('') + `</div>`;
+  h += `<div class="box"><div class="row"><div onclick="dirF=dirF==='입금'?'전체':'입금';render()"><div class="lbl">입금 ›</div><div class="big plus" style="font-size:21px">${won(inn)}</div></div><div style="text-align:right" onclick="dirF=dirF==='출금'?'전체':'출금';render()"><div class="lbl">출금 ›</div><div class="big minus" style="font-size:21px">${won(out)}</div></div></div><div class="lbl" style="margin-top:6px">차이 ${won(inn - out)} · ${all.length}건</div></div>`;
+  h += `<div class="chips">` + ['전체', '입금', '출금'].map(d => `<button class="${d === dirF ? 'on' : ''}" onclick="dirF='${d}';render()">${d === '전체' ? '입금+출금' : d + '만'}</button>`).join('') + `</div>`;
+  if (!rows.length) return h + `<div class="empty">이 달의 ${dirF === '전체' ? '입출금' : dirF} 내역이 없어요</div>`;
+  if (dirF !== '전체') h += `<div class="lbl" style="margin:4px 2px">${dirF} ${rows.length}건 · ${won(rows.reduce((s, e) => s + e.amount, 0))}</div>`;
   h += `<div class="acts"><button onclick="App.copy(bankText())">복사</button><button class="kakao" onclick="App.shareKakao(bankText())">톡으로 보내기</button></div>`;
-  h += dayList(rows, e => `<div class="item" onclick="openItem('${esc(e.key)}')"><div><div class="t">${esc(e.memo || e.type)}${e.manual ? '<span class="manual">직접입력</span>' : ''}</div><div class="s">${e.date.slice(11)} · ${esc(e.account)} · ${esc(e.type)}</div></div><div class="amt ${e.dir === 'in' ? 'plus' : 'minus'}">${e.dir === 'in' ? '+' : '-'}${won(e.amount)}</div></div>`);
+  h += dayList(rows, e => `<div class="item" onclick="openItem('${esc(e.key)}')"><div><div class="t">${esc(e.memo || e.type)}${e.manual ? '<span class="manual">직접입력</span>' : ''}</div><div class="s">${e.date.slice(11)} · <b style="color:var(--ink);font-weight:600">${esc(acctName(e.account))}</b>${e.dir === 'in' ? '로 입금' : '에서 출금'} · ${esc(e.type)}</div></div><div class="amt ${e.dir === 'in' ? 'plus' : 'minus'}">${e.dir === 'in' ? '+' : '-'}${won(e.amount)}</div></div>`);
   return h;
 }
 function bankText() {
   const rows = bankRows().slice().reverse();
   const inn = rows.filter(e => e.dir === 'in').reduce((s, e) => s + e.amount, 0);
   const out = rows.filter(e => e.dir === 'out').reduce((s, e) => s + e.amount, 0);
-  let t = `[${ymLabel(bym)} ${bankF === '전체' ? '' : bankF + ' '}입출금 내역]\n입금 ${won(inn)} / 출금 ${won(out)}\n\n`;
-  rows.forEach(e => { t += `${e.date.slice(5, 16).replace('-', '/')} ${e.dir === 'in' ? '입금' : '출금'} ${won(e.amount)} ${e.memo || e.type} (${e.account})\n`; });
+  let t = `[${ymLabel(bym)} ${bankF === '전체' ? '' : acctName(bankF) + ' '}${dirF === '전체' ? '입출금' : dirF} 내역]\n` + (dirF === '전체' ? `입금 ${won(inn)} / 출금 ${won(out)}` : `${dirF} ${won(dirF === '입금' ? inn : out)}`) + `\n\n`;
+  rows.forEach(e => { t += `${e.date.slice(5, 16).replace('-', '/')} ${e.dir === 'in' ? '입금' : '출금'} ${won(e.amount)} ${e.memo || e.type} (${acctName(e.account)})\n`; });
   return t.trim();
 }
 
@@ -474,7 +478,7 @@ function openItem(k) {
     h += `<div class="lbl" style="margin-top:14px">분류 (같은 가맹점은 모두 바뀜)</div><div class="grid">` + CATS.map(c => `<button class="${catOf(e) === c ? 'on' : ''}" onclick="setCat('${c}')">${c}</button>`).join('') + `</div>`;
   } else if (e.kind === 'bank') {
     h += `<h3>${esc(e.memo || e.type)}</h3><div class="big ${e.dir === 'in' ? 'plus' : 'minus'}">${e.dir === 'in' ? '+' : '-'}${won(e.amount)}</div>`;
-    h += kv('일시', e.date) + kv('계좌', e.account) + kv('구분', e.type);
+    h += kv('일시', e.date) + kv('계좌', acctName(e.account) + (acctName(e.account) !== e.account ? ' (' + e.account + ')' : '')) + kv('구분', e.type);
   } else {
     h += `<h3>${esc(e.name)}</h3><div class="big plus">${won(e.net)}</div>`;
     h += kv('종목 전체 이름', e.fullName || '-') + (e.code ? kv('종목코드', e.code) : '') + kv('증권사', e.broker) + kv('받은 계좌', ownName(e) + (e.acct ? ' · ' + e.acct : '')) + kv('구분', e.type) + kv('세전', won(e.gross)) + kv('세금', won(e.tax)) + kv('기준일', e.baseDate || '-') + kv('입금일', e.date);
@@ -488,7 +492,7 @@ function openItem(k) {
 function kv(a, b) { return `<div class="kv"><span>${a}</span><span>${esc(b)}</span></div>`; }
 function itemText(e) {
   if (e.kind === 'card') return `[카드 ${e.cancel ? '취소' : '사용'}] ${cardName(e.card)}\n${e.date.slice(5).replace('-', '/')} ${e.merchant}\n${won(e.amount)} ${e.inst || ''}`.trim();
-  if (e.kind === 'bank') return `[${e.account} ${e.dir === 'in' ? '입금' : '출금'}]\n${e.date.slice(5).replace('-', '/')} ${won(e.amount)}\n${e.memo || e.type}`;
+  if (e.kind === 'bank') return `[${acctName(e.account)} ${e.dir === 'in' ? '입금' : '출금'}]\n${e.date.slice(5).replace('-', '/')} ${won(e.amount)}\n${e.memo || e.type}`;
   return `[${e.type}] ${e.name}\n${e.date.slice(5).replace('-', '/')} 입금 ${won(e.net)} (세전 ${won(e.gross)})\n${ownName(e)} 계좌`;
 }
 function setCat(c) { P.cat[cur.merchant] = c; savePrefs(); openItem(cur.key); render(); }
@@ -521,7 +525,7 @@ function openAdd(k) {
     h += `<label>기준일 (모르면 비워두기)</label><input id="fBase" type="date">`;
   } else {
     const ac = acctList(); if (!ac.length) ac.push('농협', '토스뱅크');
-    h += `<label>계좌</label><select id="fAcc">` + ac.map(a => `<option>${esc(a)}</option>`).join('') + `</select>`;
+    h += `<label>계좌</label><select id="fAcc">` + ac.map(a => `<option value="${esc(a)}">${esc(acctName(a))}</option>`).join('') + `</select>`;
     h += `<label>내용</label><input id="fName" type="text" placeholder="${addKind === 'in' ? '예: 보낸 사람' : '예: 받는 곳'}">`;
     h += `<label>금액 (원)</label><input id="fAmt" type="number" inputmode="numeric" placeholder="0">`;
   }
@@ -583,9 +587,10 @@ function vSet() {
       <label class="lbl">숨기기 <input class="sw" type="checkbox" ${x.hide ? 'checked' : ''} onchange="P.cards['${k}'].hide=this.checked;savePrefs();render()"></label></div></div>`;
   }).join('') : `<div class="r lbl">아직 카드가 없어요</div>`) + `<div class="r"><button class="btn main" style="width:100%" onclick="openNew('card')">＋ 카드 추가</button></div></div>`;
   const allAcc = acctList(true);
-  h += `<div class="set"><h4>은행 계좌</h4>` + (allAcc.length ? allAcc.map(a => {
+  h += `<div class="set"><h4>은행 계좌 (별명·숨기기)</h4>` + (allAcc.length ? allAcc.map(a => {
     const x = P.accts[a] || {}, k = esc(a).replace(/'/g, "\\'");
-    return `<div class="r" style="${x.hide ? 'opacity:.55' : ''}"><div>${esc(a)}${x.hide ? ' <span class="lbl">숨김</span>' : ''}${x.added && !E.some(e => e.account === a) ? ` <span class="lbl" style="color:var(--red)" onclick="delAcct('${k}')">삭제</span>` : ''}</div><label class="lbl">숨기기 <input class="sw" type="checkbox" ${x.hide ? 'checked' : ''} onchange="(P.accts['${k}']=P.accts['${k}']||{}).hide=this.checked;savePrefs();render()"></label></div>`;
+    return `<div class="r" style="display:block;${x.hide ? 'opacity:.55' : ''}"><div class="row"><span class="lbl">${esc(a)}${x.hide ? ' · 숨김' : ''}</span>${x.added && !E.some(e => e.account === a) ? `<span class="lbl" style="color:var(--red)" onclick="delAcct('${k}')">삭제</span>` : ''}</div>
+      <div class="row" style="margin-top:6px"><input type="text" value="${esc(x.nick || '')}" placeholder="별명 (예: 월급통장, 생활비)" onchange="(P.accts['${k}']=P.accts['${k}']||{}).nick=this.value.trim();savePrefs()"><label class="lbl" style="flex:none">숨기기 <input class="sw" type="checkbox" ${x.hide ? 'checked' : ''} onchange="(P.accts['${k}']=P.accts['${k}']||{}).hide=this.checked;savePrefs();render()"></label></div></div>`;
   }).join('') : `<div class="r lbl">아직 계좌가 없어요</div>`) + `<div class="r"><button class="btn main" style="width:100%" onclick="openNew('acct')">＋ 계좌 추가</button></div></div>`;
   h += `<div class="set"><h4>보관</h4>
     <div class="r"><div>엑셀(CSV)로 내보내기<div class="lbl">다운로드/머니노트 폴더에 저장</div></div><button class="btn" style="flex:none;padding:9px 14px" onclick="exportCsv()">저장</button></div>
@@ -675,7 +680,7 @@ function exportCsv() {
   let c = '구분,일시,카드/계좌/증권사,내용,금액,세전,분류,용도\n';
   E.slice().reverse().forEach(e => {
     if (e.kind === 'card') c += ['카드' + (e.cancel ? '취소' : ''), e.date, cardName(e.card), e.merchant, e.amount, '', catOf(e), useOf(e)].map(q).join(',') + '\n';
-    else if (e.kind === 'bank') c += [e.dir === 'in' ? '입금' : '출금', e.date, e.account, e.memo || e.type, e.dir === 'in' ? e.amount : -e.amount, '', e.type].map(q).join(',') + '\n';
+    else if (e.kind === 'bank') c += [e.dir === 'in' ? '입금' : '출금', e.date, acctName(e.account), e.memo || e.type, e.dir === 'in' ? e.amount : -e.amount, '', e.type].map(q).join(',') + '\n';
     else c += [e.type, e.date, e.broker, e.name, e.net, e.gross, ''].map(q).join(',') + '\n';
   });
   const d = new Date();
